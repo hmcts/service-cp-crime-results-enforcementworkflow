@@ -30,9 +30,6 @@ public class GobSentOffenceEntity {
     @Column(name = "case_id", nullable = false)
     private UUID caseId;
 
-    @Column(name = "defendant_id", nullable = false)
-    private UUID defendantId;
-
     @Column(name = "offence_id")
     private UUID offenceId;
 
@@ -41,9 +38,6 @@ public class GobSentOffenceEntity {
 
     @Column(name = "submission_id", nullable = false)
     private UUID submissionId;
-
-    @Column(name = "correlation_id", nullable = false)
-    private UUID correlationId;
 
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;

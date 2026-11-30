@@ -31,6 +31,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import uk.gov.hmcts.cp.client.EnforcementAreaUnavailableException;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -44,6 +45,9 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static uk.gov.hmcts.cp.support.TempDiagnosticsLogFilter.withoutTempDiagnostics;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 @ExtendWith(OutputCaptureExtension.class)
 class HearingResultedProcessorTest {
@@ -169,6 +173,51 @@ class HearingResultedProcessorTest {
         verify(nowsHandover).handOver(eq(id), argThat(key -> key.hearingDay().equals(HEARING_DAY)
                 && key.correlationId().equals(NOTIFICATION_ID)), eq(MASTER_DEFENDANT_ID), eq("1234567890"), eq(false),
                 eq(new EnforcementAreaQuery("ZZ99 9ZZ", "9999")));
+    }
+
+    // CIMD-4640: reference data fails while finding the enforcement area after GOB accepted: GOB's reply is already
+    // recorded, the failure is thrown (stage 1 retried), and the retry hands the stored reply over without resending
+    @Test
+    void enforcement_area_unavailable_after_gob_accepted_should_throw_and_the_retry_should_not_resend() {
+        final UUID id = UUID.randomUUID();
+        final HearingResultedRequest request = request();
+        final String reply = "{\"caseUrn\":\"E012345678\",\"nowsDataItems\":{\"accountBalance\":125.5}}";
+        when(resolver.resolve(any(), any())).thenReturn(scCodes());
+        when(mapper.map(any(), any(), any(), any())).thenReturn(new MappingResult.Mapped(request));
+        when(store.recordSending(any(), anyString(), any())).thenReturn(new SendingRecord.Recorded(id));
+        when(gateway.submit(request)).thenReturn(new GatewayResult.Success(new HearingResultedResponse().caseUrn("E012345678"), reply, 200));
+        doThrow(new EnforcementAreaUnavailableException("postcode", new IllegalStateException()))
+                .doNothing()
+                .when(nowsHandover).handOver(any(), any(), any(), any(), anyBoolean(), any());
+
+        assertThatThrownBy(() -> processor.process(event, NOTIFICATION_ID))
+                .isInstanceOf(EnforcementAreaUnavailableException.class);
+        verify(store).recordSucceeded(id, reply, 200);
+
+        // the retry of stage 1 finds the recorded outcome
+        when(store.findExisting(NOTIFICATION_ID, CASE_ID, DEFENDANT_ID)).thenReturn(Optional.of(
+                new ExistingSubmission(id, SubmissionStatus.SUCCEEDED, Instant.now())));
+        when(store.findSucceeded(CASE_ID, DEFENDANT_ID)).thenReturn(List.of(new SucceededSubmission(id,
+                "{\"defendantDetails\":{\"prosecutorDefendantId\":\"1234567890\"}}", reply)));
+        processor.process(event, NOTIFICATION_ID);
+
+        verify(gateway, times(1)).submit(any());
+        verify(store, times(1)).recordSending(any(), anyString(), any());
+        verify(nowsHandover, times(2)).handOver(eq(id), argThat(key -> NOTIFICATION_ID.equals(key.correlationId())),
+                eq(MASTER_DEFENDANT_ID), eq("1234567890"), eq(false), eq(new EnforcementAreaQuery("ZZ99 9ZZ", "9999")));
+    }
+
+    // CIMD-4640: a reshare whose enforcement area can't be found is retried; it never ends NO_GOB_DATA for that reason
+    @Test
+    void reshare_with_reference_data_unavailable_should_throw_without_ending_the_notification() {
+        when(reuseHandover.handOver(any(), any(), any()))
+                .thenThrow(new EnforcementAreaUnavailableException("postcode", new IllegalStateException()));
+
+        assertThatThrownBy(
+                () -> processor.process(Fixtures.event("hearing-resulted-reshare.json"), NOTIFICATION_ID))
+                .isInstanceOf(EnforcementAreaUnavailableException.class);
+        verify(nowsHandover, never()).noGobData(any(), any());
+        verifyNoInteractions(gateway);
     }
 
     @Test
@@ -508,10 +557,10 @@ class HearingResultedProcessorTest {
     // checked before the reuse, so a first share committing its GOB data meanwhile can't leave the reshare without it
     @Test
     void reshare_while_a_first_share_is_in_progress_should_wait_without_looking_for_gob_data() {
-        org.mockito.Mockito.doThrow(new FirstShareInProgressException(NOTIFICATION_ID, UUID.randomUUID()))
+        doThrow(new FirstShareInProgressException(NOTIFICATION_ID, UUID.randomUUID()))
                 .when(nowsHandover).awaitFirstShare(any());
 
-        org.assertj.core.api.Assertions.assertThatThrownBy(
+        assertThatThrownBy(
                 () -> processor.process(Fixtures.event("hearing-resulted-reshare.json"), NOTIFICATION_ID))
                 .isInstanceOf(FirstShareInProgressException.class);
         verifyNoInteractions(reuseHandover);

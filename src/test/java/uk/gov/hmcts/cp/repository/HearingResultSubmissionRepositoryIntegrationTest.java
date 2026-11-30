@@ -7,7 +7,6 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import uk.gov.hmcts.cp.entity.GobSentOffenceEntity;
 import uk.gov.hmcts.cp.entity.HearingResultSubmissionEntity;
-import uk.gov.hmcts.cp.entity.NowsHandoverStatus;
 import uk.gov.hmcts.cp.entity.SubmissionStatus;
 import uk.gov.hmcts.cp.integration.IntegrationTestBase;
 
@@ -42,21 +41,29 @@ class HearingResultSubmissionRepositoryIntegrationTest extends IntegrationTestBa
         assertThat(applied).isEqualTo(3);
     }
 
+    // V1.014: feature 002's hand-over columns and gob_sent_offence's copies of the submission's ids are gone
     @Test
-    void hand_over_columns_should_default_to_null_and_round_trip() {
-        final HearingResultSubmissionEntity saved = repository.saveAndFlush(
-                submission(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), null));
-        assertThat(repository.findById(saved.getId()).orElseThrow().getNowsHandoverStatus()).isNull();
+    void unused_columns_should_have_been_dropped() {
+        final List<String> dropped = jdbcTemplate.queryForList(
+                "select table_name || '.' || column_name from information_schema.columns where (table_name = 'hearing_result_submission' "
+                        + "and column_name like 'nows_handover_%') or (table_name = 'gob_sent_offence' "
+                        + "and column_name in ('defendant_id', 'correlation_id'))", String.class);
+        assertThat(dropped).isEmpty();
+    }
 
-        saved.setNowsHandoverStatus(NowsHandoverStatus.FAILED);
-        saved.setNowsHandoverDetail("HTTP 403");
-        saved.setNowsHandoverAt(Instant.parse("2026-05-03T14:31:00Z"));
-        repository.saveAndFlush(saved);
-
-        final HearingResultSubmissionEntity loaded = repository.findById(saved.getId()).orElseThrow();
-        assertThat(loaded.getNowsHandoverStatus()).isEqualTo(NowsHandoverStatus.FAILED);
-        assertThat(loaded.getNowsHandoverDetail()).isEqualTo("HTTP 403");
-        assertThat(loaded.getNowsHandoverAt()).isEqualTo(Instant.parse("2026-05-03T14:31:00Z"));
+    // V1.014 applied, and only the unused columns went: the once-per-offence keys, the submission link and the
+    // idempotency indexes stay (otherwise the "dropped" check above would also pass on a missing table)
+    @Test
+    void v1_014_should_keep_the_keys_and_unique_indexes() {
+        assertThat(jdbcTemplate.queryForObject(
+                "select count(*) from flyway_schema_history where version = '1.014' and success", Integer.class)).isEqualTo(1);
+        assertThat(jdbcTemplate.queryForList("select column_name from information_schema.columns where table_name = 'gob_sent_offence'",
+                String.class)).containsExactlyInAnyOrder("id", "case_id", "offence_id", "judicial_result_id", "submission_id", "created_at");
+        assertThat(jdbcTemplate.queryForList("select column_name from information_schema.columns where table_name = 'hearing_result_submission'",
+                String.class)).contains("correlation_id", "case_id", "defendant_id", "status", "request_payload", "response_payload");
+        assertThat(jdbcTemplate.queryForList("select indexname from pg_indexes where tablename in ('gob_sent_offence', 'hearing_result_submission')",
+                String.class)).contains("uq_gso_case_offence", "uq_gso_case_judicial_result", "uq_hrs_correlation_case_defendant",
+                "idx_hrs_case_defendant_status", "idx_hrs_status_updated_at");
     }
 
     @Test
@@ -145,11 +152,9 @@ class HearingResultSubmissionRepositoryIntegrationTest extends IntegrationTestBa
         final GobSentOffenceEntity entity = new GobSentOffenceEntity();
         entity.setId(UUID.randomUUID());
         entity.setCaseId(submission.getCaseId());
-        entity.setDefendantId(submission.getDefendantId());
         entity.setOffenceId(offenceId);
         entity.setJudicialResultId(judicialResultId);
         entity.setSubmissionId(submission.getId());
-        entity.setCorrelationId(submission.getCorrelationId());
         return entity;
     }
 

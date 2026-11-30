@@ -21,6 +21,10 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import uk.gov.hmcts.cp.openapi.model.NowsDataRequest;
+import uk.gov.hmcts.cp.openapi.model.NowsDataItemRequest;
+import uk.gov.hmcts.cp.openapi.model.NowsDataItemName;
+import uk.gov.hmcts.cp.openapi.model.HearingResult;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -95,9 +99,104 @@ class HearingResultedRequestMapperTest {
         assertFailure(withIdentifiers("E".repeat(37), "1234567890"), MappingFailureReason.CASE_URN_INVALID);
     }
 
+    // boundary: the contract's maxLength is 36, so 36 characters are sent unchanged (never truncated)
+    @Test
+    void case_urn_and_account_number_of_exactly_36_should_be_sent_unchanged() {
+        final String caseUrn = "E".repeat(36);
+        final String accountNumber = "9".repeat(36);
+
+        final HearingResultedRequest request = mapped(withIdentifiers(caseUrn, accountNumber));
+
+        assertThat(request.getCaseUrn()).isEqualTo(caseUrn);
+        assertThat(request.getDefendantDetails().getProsecutorDefendantId()).isEqualTo(accountNumber);
+        assertThat(LibraContract.hearingResultedRequestViolations(PayloadJson.MAPPER.writeValueAsString(request))).isEmpty();
+    }
+
     @Test
     void blank_case_urn_should_fail_mapping() {
         assertFailure(withIdentifiers("  ", "1234567890"), MappingFailureReason.CASE_URN_INVALID);
+    }
+
+    @Test
+    void missing_case_urn_should_fail_mapping() {
+        assertFailure(withIdentifiers(null, "1234567890"), MappingFailureReason.CASE_URN_INVALID);
+    }
+
+    @Test
+    void blank_account_number_should_fail_mapping() {
+        assertFailure(withIdentifiers("E012345678", " "), MappingFailureReason.PROSECUTOR_DEFENDANT_ID_MISSING);
+    }
+
+    // a person defendant without person details, or a defendant with neither shape, has no address to send
+    @Test
+    void defendant_without_person_details_or_address_should_fail_mapping() {
+        final HearingResultedEvent base = Fixtures.event("hearing-resulted-enforcement.json");
+        final HearingResultedEvent.ProsecutionCase pc = base.hearing().prosecutionCases().getFirst();
+        final Defendant d = pc.defendants().getFirst();
+        final PersonDetails p = d.personDefendant().personDetails();
+        final PersonDetails noAddress = new PersonDetails(p.firstName(), p.lastName(), p.dateOfBirth(), p.nationalInsuranceNumber(),
+                null, p.contact());
+
+        assertFailure(withDefendant(base, new Defendant(d.id(), d.masterDefendantId(), d.prosecutionAuthorityReference(),
+                new HearingResultedEvent.PersonDefendant(null), null, d.defendantCaseJudicialResults(), d.offences())),
+                MappingFailureReason.ADDRESS1_MISSING);
+        assertFailure(withDefendant(base, new Defendant(d.id(), d.masterDefendantId(), d.prosecutionAuthorityReference(),
+                null, null, d.defendantCaseJudicialResults(), d.offences())), MappingFailureReason.ADDRESS1_MISSING);
+        assertFailure(withDefendant(base, new Defendant(d.id(), d.masterDefendantId(), d.prosecutionAuthorityReference(),
+                new HearingResultedEvent.PersonDefendant(noAddress), null, d.defendantCaseJudicialResults(), d.offences())),
+                MappingFailureReason.ADDRESS1_MISSING);
+    }
+
+    // an identifier is never shortened (data-model.md §2): an over-length NINO is left out, a valid one passed through
+    @Test
+    void over_length_national_insurance_number_should_be_left_out_not_truncated() {
+        final HearingResultedEvent base = Fixtures.event("hearing-resulted-enforcement.json");
+        final Defendant d = base.hearing().prosecutionCases().getFirst().defendants().getFirst();
+        final PersonDetails p = d.personDefendant().personDetails();
+        final PersonDetails person = new PersonDetails(p.firstName(), p.lastName(), p.dateOfBirth(), "QQ123456CX", p.address(), p.contact());
+
+        final HearingResultedRequest request = mapped(withDefendant(base, new Defendant(d.id(), d.masterDefendantId(),
+                d.prosecutionAuthorityReference(), new HearingResultedEvent.PersonDefendant(person), null,
+                d.defendantCaseJudicialResults(), d.offences())));
+
+        assertThat(request.getDefendantDetails().getNationalInsuranceNumber()).isNull();
+        assertThat(mapped(base).getDefendantDetails().getNationalInsuranceNumber()).isEqualTo(p.nationalInsuranceNumber());
+    }
+
+    @Test
+    void defendant_without_contact_details_should_be_sent_without_telephone_numbers() {
+        final HearingResultedEvent base = Fixtures.event("hearing-resulted-enforcement.json");
+        final Defendant d = base.hearing().prosecutionCases().getFirst().defendants().getFirst();
+        final PersonDetails p = d.personDefendant().personDetails();
+        final PersonDetails person = new PersonDetails(p.firstName(), p.lastName(), p.dateOfBirth(), p.nationalInsuranceNumber(),
+                p.address(), null);
+
+        final HearingResultedRequest request = mapped(withDefendant(base, new Defendant(d.id(), d.masterDefendantId(),
+                d.prosecutionAuthorityReference(), new HearingResultedEvent.PersonDefendant(person), null,
+                d.defendantCaseJudicialResults(), d.offences())));
+
+        assertThat(request.getDefendantDetails().getHomeTelephoneNumber()).isNull();
+        assertThat(request.getDefendantDetails().getWorkTelephoneNumber()).isNull();
+        assertThat(request.getDefendantDetails().getMobileTelephoneNumber()).isNull();
+        assertThat(LibraContract.hearingResultedRequestViolations(PayloadJson.MAPPER.writeValueAsString(request))).isEmpty();
+    }
+
+    // R7: the NOWS data items are asked for only when the selector found some; the codes are sent as GOB codes
+    @Test
+    void nows_data_request_should_be_sent_when_items_are_needed_with_the_gob_codes() {
+        final NowsDataRequest nowsDataRequest = new NowsDataRequest()
+                .nowsDataItems(new LinkedHashSet<>(List.of(new NowsDataItemRequest()
+                        .name(NowsDataItemName.ACCOUNT_BALANCE))));
+        final HearingResultedEvent event = Fixtures.event("hearing-resulted-enforcement.json");
+
+        final MappingResult result = mapper().map(event, select(event), SC_AND_WC, Optional.of(nowsDataRequest));
+
+        assertThat(result).isInstanceOfSatisfying(MappingResult.Mapped.class, mapped -> {
+            assertThat(mapped.request().getNowsDataRequest()).isEqualTo(nowsDataRequest);
+            assertThat(mapped.request().getResults()).extracting(HearingResult::getResultCode)
+                    .containsExactly("SC", "DW");
+            assertThat(LibraContract.hearingResultedRequestViolations(PayloadJson.MAPPER.writeValueAsString(mapped.request()))).isEmpty();
+        });
     }
 
     @Test
@@ -247,6 +346,11 @@ class HearingResultedRequestMapperTest {
                 new HearingResultedEvent.Address(address1, a.address2(), a.address3(), a.address4(), a.address5(), postcode), p.contact());
         final Defendant defendant = new Defendant(d.id(), d.masterDefendantId(), d.prosecutionAuthorityReference(),
                 new HearingResultedEvent.PersonDefendant(person), null, d.defendantCaseJudicialResults(), d.offences());
+        return replaceCase(base, new HearingResultedEvent.ProsecutionCase(pc.id(), pc.prosecutionCaseIdentifier(), List.of(defendant)));
+    }
+
+    private static HearingResultedEvent withDefendant(final HearingResultedEvent base, final Defendant defendant) {
+        final HearingResultedEvent.ProsecutionCase pc = base.hearing().prosecutionCases().getFirst();
         return replaceCase(base, new HearingResultedEvent.ProsecutionCase(pc.id(), pc.prosecutionCaseIdentifier(), List.of(defendant)));
     }
 

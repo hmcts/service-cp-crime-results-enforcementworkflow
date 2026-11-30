@@ -1,7 +1,7 @@
 # Research & Decisions: CIMD-4246 — Hearing Resulted to GOB (Libra)
 
 **Feature**: `001-cimd-4246-hearing-resulted-to-libra` | **Plan**: [plan.md](plan.md)
-**Source**: `specs/docs/CIMD-4246-gap-analysis.md` (gaps #1-#16, meetings 2026-09-22 / 23 / 25)
+**Source**: `../docs/docs-2026-09/CIMD-4246-gap-analysis.md` (gaps #1-#16, meetings 2026-09-22 / 23 / 25)
 
 ## 1. Decisions
 

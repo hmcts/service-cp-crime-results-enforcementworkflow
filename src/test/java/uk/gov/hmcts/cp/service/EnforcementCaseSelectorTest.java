@@ -4,6 +4,9 @@ import org.junit.jupiter.api.Test;
 import uk.gov.hmcts.cp.event.HearingResultedEvent;
 import uk.gov.hmcts.cp.support.Fixtures;
 
+import java.util.UUID;
+import java.util.List;
+
 import static org.assertj.core.api.Assertions.assertThat;
 
 class EnforcementCaseSelectorTest {
@@ -78,8 +81,8 @@ class EnforcementCaseSelectorTest {
         final HearingResultedEvent base = Fixtures.event("hearing-resulted-enforcement.json");
         final HearingResultedEvent.ProsecutionCase pc = base.hearing().prosecutionCases().getFirst();
         final HearingResultedEvent event = new HearingResultedEvent(new HearingResultedEvent.Hearing(base.hearing().id(),
-                base.hearing().courtCentre(), java.util.List.of(new HearingResultedEvent.ProsecutionCase(pc.id(),
-                        pc.prosecutionCaseIdentifier(), java.util.List.of())), null, null), false, base.sharedTime(), base.hearingDay());
+                base.hearing().courtCentre(), List.of(new HearingResultedEvent.ProsecutionCase(pc.id(),
+                        pc.prosecutionCaseIdentifier(), List.of())), null, null), false, base.sharedTime(), base.hearingDay());
 
         assertThat(selector.select(event)).isEqualTo(new SelectionResult.Skipped(SkipReason.NO_DEFENDANT));
     }
@@ -97,5 +100,38 @@ class EnforcementCaseSelectorTest {
 
         assertThat(selector.select(new HearingResultedEvent(base.hearing(), null, base.sharedTime(), base.hearingDay())))
                 .isEqualTo(new SelectionResult.Skipped(SkipReason.RESHARE_FLAG_MISSING));
+    }
+
+    // a case without a prosecution case identifier (or authority code) is not an Enforcement case, and never an error
+    @Test
+    void case_without_an_identifier_should_not_count_as_enforcement() {
+        final HearingResultedEvent base = Fixtures.event("hearing-resulted-enforcement.json");
+        final HearingResultedEvent.ProsecutionCase pc = base.hearing().prosecutionCases().getFirst();
+        final HearingResultedEvent noIdentifier = withCases(base, List.of(
+                new HearingResultedEvent.ProsecutionCase(UUID.randomUUID(), null, pc.defendants()), pc), null);
+        final HearingResultedEvent noAuthority = withCases(base, List.of(new HearingResultedEvent.ProsecutionCase(pc.id(),
+                new HearingResultedEvent.ProsecutionCaseIdentifier("E012345678", null), pc.defendants())), null);
+
+        assertThat(selector.select(noIdentifier)).isInstanceOfSatisfying(SelectionResult.Selected.class,
+                selected -> assertThat(selected.prosecutionCase().id()).isEqualTo(pc.id()));
+        assertThat(selector.select(noAuthority)).isEqualTo(new SelectionResult.Skipped(SkipReason.NO_ENFORCEMENT_CASE));
+    }
+
+    // R3: only an application linked to the Enforcement case itself takes it out of scope
+    @Test
+    void application_linked_to_another_case_should_not_skip_the_enforcement_case() {
+        final HearingResultedEvent base = Fixtures.event("hearing-resulted-enforcement.json");
+        final HearingResultedEvent event = withCases(base, base.hearing().prosecutionCases(), List.of(
+                new HearingResultedEvent.CourtApplication(UUID.randomUUID(), List.of(
+                        new HearingResultedEvent.CourtApplicationCase(UUID.randomUUID()))),
+                new HearingResultedEvent.CourtApplication(UUID.randomUUID(), null)));
+
+        assertThat(selector.select(event)).isInstanceOf(SelectionResult.Selected.class);
+    }
+
+    private static HearingResultedEvent withCases(final HearingResultedEvent base, final List<HearingResultedEvent.ProsecutionCase> cases,
+                                                  final List<HearingResultedEvent.CourtApplication> applications) {
+        return new HearingResultedEvent(new HearingResultedEvent.Hearing(base.hearing().id(), base.hearing().courtCentre(), cases,
+                base.hearing().defendantJudicialResults(), applications), false, base.sharedTime(), base.hearingDay());
     }
 }

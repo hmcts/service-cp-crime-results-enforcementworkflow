@@ -22,6 +22,8 @@ import java.time.ZonedDateTime;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import uk.gov.hmcts.cp.support.GobDataEventContract;
+import org.mockito.ArgumentCaptor;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -53,7 +55,7 @@ class PublishGobDataTaskTest {
         when(store.nowsOf(ID)).thenReturn(List.of(new EnforcementNotificationNowEntity(REQUEST_ID, ID, MASTER_DEFENDANT_ID),
                 new EnforcementNotificationNowEntity(UUID.randomUUID(), ID, OTHER_MASTER_DEFENDANT_ID)));
         when(store.submission(SUBMISSION_ID)).thenReturn(Optional.of(submission("{\"nowsDataItems\":{\"accountBalance\":1}}")));
-        final org.mockito.ArgumentCaptor<ObjectNode> payload = org.mockito.ArgumentCaptor.forClass(ObjectNode.class);
+        final ArgumentCaptor<ObjectNode> payload = ArgumentCaptor.forClass(ObjectNode.class);
         when(publisher.publish(payload.capture())).thenReturn(UUID.randomUUID());
 
         final ExecutionInfo next = task.execute(info(3));
@@ -130,7 +132,7 @@ class PublishGobDataTaskTest {
         when(store.find(ID)).thenReturn(Optional.of(reused));
         when(store.nowsOf(ID)).thenReturn(List.of(new EnforcementNotificationNowEntity(REQUEST_ID, ID, MASTER_DEFENDANT_ID)));
         when(store.submission(SUBMISSION_ID)).thenReturn(Optional.of(submission("{\"nowsDataItems\":{}}")));
-        final org.mockito.ArgumentCaptor<ObjectNode> payload = org.mockito.ArgumentCaptor.forClass(ObjectNode.class);
+        final ArgumentCaptor<ObjectNode> payload = ArgumentCaptor.forClass(ObjectNode.class);
         when(publisher.publish(payload.capture())).thenReturn(UUID.randomUUID());
 
         task.execute(info(3));
@@ -167,6 +169,69 @@ class PublishGobDataTaskTest {
         verify(store).markFinal(ID, NotificationStatus.PUBLISHED, null);
     }
 
+    // CIMD-4640: stage 2 publishes the accounting division code stage 1 stored (a replay of it never asks reference
+    // data again), with the notification's hearing and the source submission's shared time; the event is contract-valid
+    @Test
+    void stored_accounting_division_code_should_be_published_with_the_hearing_on_replay() {
+        final EnforcementNotificationEntity stored = notification(NotificationStatus.STORED_FAILURE);
+        stored.setFailedStage(FailedStage.PUBLISH);
+        stored.setAccountingDivisionCode(26);
+        when(store.find(ID)).thenReturn(Optional.of(stored));
+        when(store.nowsOf(ID)).thenReturn(List.of(new EnforcementNotificationNowEntity(REQUEST_ID, ID, MASTER_DEFENDANT_ID)));
+        when(store.submission(SUBMISSION_ID)).thenReturn(Optional.of(submission("{\"nowsDataItems\":{\"accountBalance\":125.50}}")));
+        final ArgumentCaptor<ObjectNode> payload = ArgumentCaptor.forClass(ObjectNode.class);
+        when(publisher.publish(payload.capture())).thenReturn(UUID.randomUUID());
+
+        task.execute(info(3));
+
+        assertThat(payload.getValue().path("accountingDivisionCode").asInt()).isEqualTo(26);
+        assertThat(payload.getValue().path("hearingId").asString()).isEqualTo(stored.getHearingId().toString());
+        assertThat(payload.getValue().path("sharedTime").asString()).isEqualTo("2026-05-03T14:30:00Z");
+        assertThat(payload.getValue().path("gobDataReused").asBoolean()).isFalse();
+        assertThat(GobDataEventContract.violations(NowsHandoverPayloadBuilder.write(payload.getValue()))).isEmpty();
+        assertThat(NowsHandoverPayloadBuilder.write(payload.getValue())).contains("\"nowsDataItems\":{\"accountBalance\":125.50}");
+        verify(store).markFinal(ID, NotificationStatus.PUBLISHED, null);
+    }
+
+    @Test
+    void notification_without_an_accounting_division_code_should_publish_the_event_without_one() {
+        when(store.find(ID)).thenReturn(Optional.of(notification(NotificationStatus.SUBMITTED)));
+        when(store.nowsOf(ID)).thenReturn(List.of(new EnforcementNotificationNowEntity(REQUEST_ID, ID, MASTER_DEFENDANT_ID)));
+        when(store.submission(SUBMISSION_ID)).thenReturn(Optional.of(submission("{\"nowsDataItems\":{}}")));
+        final ArgumentCaptor<ObjectNode> payload = ArgumentCaptor.forClass(ObjectNode.class);
+        when(publisher.publish(payload.capture())).thenReturn(UUID.randomUUID());
+
+        task.execute(info(3));
+
+        assertThat(payload.getValue().has("accountingDivisionCode")).isFalse();
+        verify(store).markFinal(ID, NotificationStatus.PUBLISHED, null);
+    }
+
+    // the source submission is gone (e.g. removed by support): nothing publishable, the notification ends rejected
+    @Test
+    void missing_source_submission_should_reject_publishing() {
+        when(store.find(ID)).thenReturn(Optional.of(notification(NotificationStatus.SUBMITTED)));
+        when(store.nowsOf(ID)).thenReturn(List.of(new EnforcementNotificationNowEntity(REQUEST_ID, ID, MASTER_DEFENDANT_ID)));
+        when(store.submission(SUBMISSION_ID)).thenReturn(Optional.empty());
+
+        final ExecutionInfo next = task.execute(info(3));
+
+        verify(store).markFinal(ID, NotificationStatus.PUBLISH_REJECTED, "GOB_REPLY_UNREADABLE");
+        verify(publisher, never()).publish(any());
+        assertThat(next.getExecutionStatus()).isEqualTo(ExecutionStatus.COMPLETED);
+    }
+
+    // a replay after the event was published (a final state) publishes nothing again
+    @Test
+    void published_notification_should_not_be_published_again() {
+        when(store.find(ID)).thenReturn(Optional.of(notification(NotificationStatus.PUBLISHED)));
+
+        assertThat(task.execute(info(3)).getExecutionStatus()).isEqualTo(ExecutionStatus.COMPLETED);
+
+        verify(publisher, never()).publish(any());
+        verify(store, never()).markFinal(any(), any(), any());
+    }
+
     @Test
     void notification_not_ready_should_publish_nothing() {
         when(store.find(ID)).thenReturn(Optional.of(notification(NotificationStatus.GOB_FAILED)));
@@ -185,7 +250,7 @@ class PublishGobDataTaskTest {
         final HearingResultSubmissionEntity row = submission("{\"nowsDataItems\":{\"accountBalance\":98765.43}}");
         row.setRequestPayload("{\"defendantDetails\":{\"prosecutorDefendantId\":\"SENTINEL991\"}}");
         when(store.submission(SUBMISSION_ID)).thenReturn(Optional.of(row));
-        final org.mockito.ArgumentCaptor<ObjectNode> payload = org.mockito.ArgumentCaptor.forClass(ObjectNode.class);
+        final ArgumentCaptor<ObjectNode> payload = ArgumentCaptor.forClass(ObjectNode.class);
         when(publisher.publish(payload.capture())).thenReturn(UUID.randomUUID());
 
         task.execute(info(3));

@@ -12,6 +12,9 @@ New Flyway migration `V1.002__add_nows_handover_to_hearing_result_submission.sql
 | `nows_handover_detail` | `varchar(255)` | yes | For `FAILED`: `HTTP <status>` or the cause class (e.g. `ResourceAccessException`); never payload or PII |
 | `nows_handover_at` | `timestamptz` | yes | When the hand-over attempt ended |
 
+> Superseded by feature 003 (the hand-over became the GOB data event, its outcome kept on `enforcement_notification`);
+> the three columns were dropped by `V1.014__drop_unused_columns.sql` (2026-11-24).
+
 New migrations, one change each (constitution III): `V1.003__add_share_correlation_to_hearing_result_submission.sql` (R18, R21), `V1.004__add_case_defendant_status_index_to_hearing_result_submission.sql` (R16) and `V1.005__create_gob_sent_offence.sql` (R19, R20):
 
 | Change | Detail |
@@ -40,6 +43,9 @@ Which offences (and non-offence results) have been sent to GOB, so none is sent 
 | `submission_id` | uuid | no | FK → `hearing_result_submission.id` (the request that sent it) |
 | `correlation_id` | uuid | no | share that sent it |
 | `created_at` | timestamptz | no | |
+
+> `defendant_id` and `correlation_id` were dropped by `V1.014__drop_unused_columns.sql` (2026-11-24): they were copies of
+> the sending submission's, reachable through `submission_id`, and never read.
 
 Rules:
 - Unique `(case_id, offence_id)` where `offence_id` is not null, and unique `(case_id, judicial_result_id)` where it is not null (partial indexes).

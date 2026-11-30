@@ -22,6 +22,9 @@ import java.time.ZonedDateTime;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import uk.gov.hmcts.cp.client.EnforcementAreaUnavailableException;
+import org.mockito.stubbing.Answer;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -31,6 +34,9 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static uk.gov.hmcts.cp.support.TempDiagnosticsLogFilter.withoutTempDiagnostics;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.doThrow;
 
 /** Feature 003 (US1, FR-006 to FR-010, FR-015, research R10): stage 1 of a notification. */
 @ExtendWith(OutputCaptureExtension.class)
@@ -102,12 +108,58 @@ class ProcessNotificationTaskTest {
         when(store.find(ID)).thenReturn(Optional.of(notification(NotificationStatus.RECEIVED)));
         when(store.now()).thenReturn(Instant.parse("2026-10-20T10:00:00Z"));
         when(source.sharedResults(HEARING_ID, DAY, false)).thenReturn(Optional.of(Fixtures.event("hearing-resulted-enforcement.json")));
-        org.mockito.Mockito.doThrow(new IllegalStateException("Edward Harrison")).when(processor).process(any(), eq(ID));
+        doThrow(new IllegalStateException("Edward Harrison")).when(processor).process(any(), eq(ID));
 
         task.execute(info(0));
 
         verify(store).markStoredFailure(eq(ID), eq(FailedStage.PROCESS), eq("IllegalStateException"), any());
         assertThat(withoutTempDiagnostics(output.getAll())).doesNotContain("Edward", "Harrison");
+    }
+
+    // CIMD-4640: reference data failing for the enforcement area is retried like any stage 1 failure, then stored
+    @Test
+    void enforcement_area_unavailable_should_be_retried_then_stored_for_a_replay() {
+        when(store.find(ID)).thenReturn(Optional.of(notification(NotificationStatus.RECEIVED)));
+        when(store.now()).thenReturn(Instant.parse("2026-10-20T10:00:00Z"));
+        when(source.sharedResults(HEARING_ID, DAY, false)).thenReturn(Optional.of(Fixtures.event("hearing-resulted-enforcement.json")));
+        doThrow(new EnforcementAreaUnavailableException("postcode", new IllegalStateException()))
+                .when(processor).process(any(), eq(ID));
+
+        final ExecutionInfo retried = task.execute(info(2));
+        assertThat(retried.isShouldRetry()).isTrue();
+        verify(store, never()).markStoredFailure(any(), any(), any(), any());
+        verify(store, never()).markFinal(any(), any(), any());
+
+        final ExecutionInfo last = task.execute(info(1));
+        assertThat(last.getExecutionStatus()).isEqualTo(ExecutionStatus.COMPLETED);
+        verify(store).markStoredFailure(ID, FailedStage.PROCESS, "EnforcementAreaUnavailableException",
+                Instant.parse("2026-10-20T10:15:00Z"));
+    }
+
+    // FR-015: results not ready on the last attempt are stored (not a final "no data" state), so a replay can pick them up
+    @Test
+    void results_not_ready_on_the_last_attempt_should_be_stored_with_a_replay() {
+        when(store.find(ID)).thenReturn(Optional.of(notification(NotificationStatus.RECEIVED)));
+        when(store.now()).thenReturn(Instant.parse("2026-10-20T10:00:00Z"));
+        when(source.sharedResults(HEARING_ID, DAY, false)).thenReturn(Optional.empty());
+
+        final ExecutionInfo next = task.execute(info(1));
+
+        assertThat(next.getExecutionStatus()).isEqualTo(ExecutionStatus.COMPLETED);
+        verify(store).markStoredFailure(ID, FailedStage.PROCESS, "RESULTS_NOT_READY", Instant.parse("2026-10-20T10:15:00Z"));
+        verify(store, never()).markFinal(any(), any(), any());
+    }
+
+    // a stored failure being replayed while its stage 1 is still failing keeps counting attempts (markProcessing each run)
+    @Test
+    void each_run_of_stage_1_should_count_an_attempt() {
+        when(store.find(ID)).thenReturn(Optional.of(notification(NotificationStatus.STORED_FAILURE)));
+        when(source.sharedResults(HEARING_ID, DAY, false)).thenReturn(Optional.empty());
+
+        task.execute(info(3));
+        task.execute(info(2));
+
+        verify(store, times(2)).markProcessing(ID);
     }
 
     @Test
@@ -118,7 +170,7 @@ class ProcessNotificationTaskTest {
 
         assertThat(task.execute(info(3)).getAssignedTaskName()).isEqualTo(NotificationTasks.PUBLISH_GOB_DATA);
         verify(store, never()).markProcessing(any());
-        org.mockito.Mockito.verifyNoInteractions(source, processor);
+        verifyNoInteractions(source, processor);
     }
 
     // research R22: the notification's reshare flag decides how the results are processed (a reshare is never sent)
@@ -139,7 +191,7 @@ class ProcessNotificationTaskTest {
     void reshare_waiting_for_its_first_share_should_be_retried() {
         when(store.find(ID)).thenReturn(Optional.of(reshare(NotificationStatus.RECEIVED)));
         when(source.sharedResults(HEARING_ID, DAY, true)).thenReturn(Optional.of(Fixtures.event("hearing-resulted-reshare.json")));
-        org.mockito.Mockito.doThrow(new FirstShareInProgressException(ID, HEARING_ID)).when(processor).process(any(), eq(ID));
+        doThrow(new FirstShareInProgressException(ID, HEARING_ID)).when(processor).process(any(), eq(ID));
 
         final ExecutionInfo next = task.execute(info(3));
 
@@ -152,7 +204,7 @@ class ProcessNotificationTaskTest {
         when(store.find(ID)).thenReturn(Optional.of(reshare(NotificationStatus.RECEIVED)));
         when(store.now()).thenReturn(Instant.parse("2026-10-20T10:00:00Z"));
         when(source.sharedResults(HEARING_ID, DAY, true)).thenReturn(Optional.of(Fixtures.event("hearing-resulted-reshare.json")));
-        org.mockito.Mockito.doThrow(new FirstShareInProgressException(ID, HEARING_ID)).when(processor).process(any(), eq(ID));
+        doThrow(new FirstShareInProgressException(ID, HEARING_ID)).when(processor).process(any(), eq(ID));
 
         // 1 attempt remaining is the last run (NotificationRetries)
         final ExecutionInfo next = task.execute(info(1));
@@ -173,7 +225,7 @@ class ProcessNotificationTaskTest {
         assertThat(next.getExecutionStatus()).isEqualTo(ExecutionStatus.INPROGRESS);
         assertThat(next.isShouldRetry()).isTrue();
         verify(store, never()).markStoredFailure(any(), any(), any(), any());
-        org.mockito.Mockito.verifyNoInteractions(source, processor);
+        verifyNoInteractions(source, processor);
     }
 
     @Test
@@ -194,7 +246,7 @@ class ProcessNotificationTaskTest {
     void failure_marking_the_notification_processing_should_be_retried_then_stored() {
         when(store.find(ID)).thenReturn(Optional.of(notification(NotificationStatus.RECEIVED)));
         when(store.now()).thenReturn(Instant.parse("2026-10-20T10:00:00Z"));
-        org.mockito.Mockito.doThrow(new org.springframework.dao.DataAccessResourceFailureException("database down"))
+        doThrow(new org.springframework.dao.DataAccessResourceFailureException("database down"))
                 .when(store).markProcessing(ID);
 
         assertThat(task.execute(info(2)).isShouldRetry()).isTrue();
@@ -203,7 +255,7 @@ class ProcessNotificationTaskTest {
         assertThat(last.getExecutionStatus()).isEqualTo(ExecutionStatus.COMPLETED);
         verify(store).markStoredFailure(ID, FailedStage.PROCESS, "DataAccessResourceFailureException",
                 Instant.parse("2026-10-20T10:15:00Z"));
-        org.mockito.Mockito.verifyNoInteractions(source, processor);
+        verifyNoInteractions(source, processor);
     }
 
     @Test
@@ -276,9 +328,9 @@ class ProcessNotificationTaskTest {
     }
 
     /** The notification as stored before processing, then after it. */
-    private static org.mockito.stubbing.Answer<Optional<EnforcementNotificationEntity>> sequence(final NotificationStatus before,
+    private static Answer<Optional<EnforcementNotificationEntity>> sequence(final NotificationStatus before,
                                                                                                 final NotificationStatus after) {
-        final java.util.concurrent.atomic.AtomicInteger calls = new java.util.concurrent.atomic.AtomicInteger();
+        final AtomicInteger calls = new AtomicInteger();
         return invocation -> Optional.of(notification(calls.getAndIncrement() == 0 ? before : after));
     }
 

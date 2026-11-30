@@ -3,7 +3,7 @@
 **Status**: Phase 0 complete, 2026-10-19. Inputs: [spec.md](spec.md) (with the Clarifications of 2026-10-19, 2026-10-20 and 2026-10-22), the
 architect's design (`specs/docs/DATAIN-Triggering NOWs Generation for Enforcement Hearings.-201026-144614.pdf`, latest
 not-final version of 20/10/2026; the 19/10 draft differs only in the amend & reshare table and a discussion heading),
-the pre-spec analysis (`specs/docs/CCT-1222-design-change-analysis.md`), features 001 and 002 (`research.md`, code).
+the pre-spec analysis (`../docs/docs-2026-09/CCT-1222-design-change-analysis.md`), features 001 and 002 (`research.md`, code).
 
 Repos: **W** = this repo (enforcement workflow), **H** = `cpp-context-hearing-nows`, **FA** =
 `cpp-context-azure-legalaidagency/azure-functions/durable-functions` (the results-processing app, "Function App"),

@@ -69,17 +69,6 @@ public class HearingResultSubmissionEntity {
     @Column(name = "error_detail")
     private String errorDetail;
 
-    /** Outcome of the latest hand-over of GOB's reply to hearing-nows (feature 002); null = none attempted. */
-    @Enumerated(EnumType.STRING)
-    @Column(name = "nows_handover_status", length = 16)
-    private NowsHandoverStatus nowsHandoverStatus;
-
-    @Column(name = "nows_handover_detail")
-    private String nowsHandoverDetail;
-
-    @Column(name = "nows_handover_at")
-    private Instant nowsHandoverAt;
-
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
 

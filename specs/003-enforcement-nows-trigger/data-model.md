@@ -52,6 +52,10 @@ submission per notification, case and defendant" (R9), and `gob_sent_offence`'s 
 offence once". No migration is needed and applied rows are untouched. `nows_handover_*` columns are no longer written
 (the publish outcome lives on the notification). `ShareCorrelationId` is no longer used to build keys.
 
+**Schema clean-up (2026-11-24), `V1.014__drop_unused_columns.sql`:** drops `hearing_result_submission.nows_handover_status`,
+`nows_handover_detail`, `nows_handover_at` (not written since the above) and `gob_sent_offence.defendant_id`,
+`correlation_id` (copies of the sending submission's, reachable through `submission_id`, never read).
+
 ### Notification state machine (R16)
 
 ```text
@@ -96,6 +100,9 @@ UUIDs, `requestId` unique within the body.
   `release_at` (first claim + configurable retention; empty while `KEPT`, FR-013, R30).
 - `release_at` is NULLable (set by the first claim, R30); changed in place in changeset 004, which is not released yet (no changeset 007).
 - A repeated event for the same request id is a no-op (unique index).
+- Schema clean-up (2026-11-24), changeset `011-drop-unused-columns-from-enforcement-nows-data.xml`: drops `hearing_day`,
+  `defendant_id`, `prosecution_case_id`, `case_urn` and `covered_result_definition_ids` (feature 002 columns the event
+  does not carry; not written since 006). `correlation_id` was dropped by 009.
 
 ## FA (results-processing app)
 
