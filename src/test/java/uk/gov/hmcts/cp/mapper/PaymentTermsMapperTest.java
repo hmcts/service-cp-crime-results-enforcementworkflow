@@ -141,6 +141,36 @@ class PaymentTermsMapperTest {
                 MappingFailureReason.PAYMENT_TERMS_CONFLICTING, "INSTL, LUMSI");
     }
 
+    // R7: instalments and a pay-by date are different arrangements, even with the same date; nothing is chosen between
+    @Test
+    void instalments_and_a_pay_by_date_should_be_conflicting() {
+        assertUnsendable(codes(instl("500", "test-weekly"), result("PDATE", prompt(PAY_BY, "2031-03-07"))),
+                MappingFailureReason.PAYMENT_TERMS_CONFLICTING, "INSTL, PDATE");
+    }
+
+    // R7: blocks that differ only in a flag are different arrangements
+    @Test
+    void blocks_differing_only_in_a_flag_should_be_conflicting() {
+        assertUnsendable(codes(instl("500", "test-weekly"), instl("500", "test-weekly").with(prompt(CARD, "test-yes"))),
+                MappingFailureReason.PAYMENT_TERMS_CONFLICTING, "INSTL");
+    }
+
+    // the first unsendable result decides the outcome, even beside a readable block (never a partial block)
+    @Test
+    void unsendable_result_beside_a_readable_block_should_be_unsendable() {
+        assertUnsendable(codes(result("PDATE", prompt(PAY_BY, "2031-03-07")), instl("five hundred", "test-weekly")),
+                MappingFailureReason.PAYMENT_TERMS_UNREADABLE, "INSTL instalment-amount not readable");
+    }
+
+    // a prompt captured without a value counts as absent: a missing mandatory value is incomplete, not unreadable
+    @Test
+    void prompt_without_a_value_should_count_as_absent() {
+        assertUnsendable(codes(result("PDATE", prompt(PAY_BY, null))), MappingFailureReason.PAYMENT_TERMS_INCOMPLETE,
+                "PDATE pay-by-date missing");
+        assertThat(block(codes(instl("500", "test-weekly").with(prompt(CARD, null)))).getPaymentCardRequested())
+                .isEqualTo(PaymentTerms.PaymentCardRequestedEnum.N);
+    }
+
     @Test
     void payment_terms_code_without_its_result_detail_should_be_unreadable() {
         final ResolvedCodes codesOnly = new ResolvedCodes(List.of("INSTL"), new LinkedHashSet<>(List.of("INSTL")), List.of());

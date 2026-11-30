@@ -144,8 +144,8 @@ Feature 003: each notification ends in one row of `enforcement_notification` wit
 with a code, or only codes over 10 characters; nothing sent), `NO_GOB_DATA` (nothing new, or an amend & reshare, and no
 earlier GOB data; NOWS stay held without a time limit), `GOB_FAILED` (see the submission row), `PUBLISH_REJECTED` (`last_error`, e.g.
 `NO_ACCOUNT_NUMBER`), or `STORED_FAILURE` (`failed_stage`, `last_error`, `next_replay_at`). The share's enforcement
-NOWS stay held in hearing-nows until a GOB data event reaches them. `nows_handover_*` columns on
-`hearing_result_submission` are no longer written. Rows are per share (`correlation_id` = the notification id).
+NOWS stay held in hearing-nows until a GOB data event reaches them. Feature 002's `nows_handover_*` columns on
+`hearing_result_submission` were dropped by `V1.014`. Rows are per share (`correlation_id` = the notification id).
 
 ### Payment terms (CIMD-4251, `specs/004-cimd-4251-payment-terms`)
 

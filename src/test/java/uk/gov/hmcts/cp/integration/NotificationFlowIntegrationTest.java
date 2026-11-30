@@ -11,6 +11,7 @@ import tools.jackson.databind.JsonNode;
 import uk.gov.hmcts.cp.entity.EnforcementNotificationEntity;
 import uk.gov.hmcts.cp.entity.FailedStage;
 import uk.gov.hmcts.cp.entity.NotificationStatus;
+import uk.gov.hmcts.cp.entity.SubmissionStatus;
 import uk.gov.hmcts.cp.support.Fixtures;
 import uk.gov.hmcts.cp.support.GobDataEventContract;
 
@@ -18,13 +19,16 @@ import java.util.List;
 import java.util.UUID;
 
 import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
+import static com.github.tomakehurst.wiremock.client.WireMock.equalTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.get;
 import static com.github.tomakehurst.wiremock.client.WireMock.getRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.moreThanOrExactly;
+import static com.github.tomakehurst.wiremock.client.WireMock.post;
 import static com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
 import static org.assertj.core.api.Assertions.assertThat;
+import static com.github.tomakehurst.wiremock.stubbing.Scenario.STARTED;
 import static org.awaitility.Awaitility.await;
 import static uk.gov.hmcts.cp.support.TempDiagnosticsLogFilter.onlyTempDiagnostics;
 import static uk.gov.hmcts.cp.support.TempDiagnosticsLogFilter.withoutTempDiagnostics;
@@ -198,6 +202,55 @@ class NotificationFlowIntegrationTest extends EmbeddedBrokerIntegrationTestBase 
         assertThat(publishedGobDataEvents()).isEmpty();
     }
 
+    // CIMD-4640: reference data down for the first attempt only: the retry resumes the hand-over from the recorded reply
+    // and publishes with the code; GOB is contacted once; the defendant's postcode is never logged on the failure path
+    @Test
+    void reference_data_back_on_a_retry_should_publish_with_the_code_without_resending_to_gob(final CapturedOutput output) {
+        publishedGobDataEvents();
+        STUBS.stubFor(get(urlPathEqualTo(ENFORCEMENT_AREA)).inScenario("area").whenScenarioStateIs(STARTED)
+                .willReturn(aResponse().withStatus(503)).willSetStateTo("up"));
+        STUBS.stubFor(get(urlPathEqualTo(ENFORCEMENT_AREA)).inScenario("area").whenScenarioStateIs("up")
+                .withQueryParam("postcode", equalTo("ZZ99 9ZZ"))
+                .willReturn(aResponse().withStatus(200).withHeader("Content-Type", "application/vnd.referencedata.query.enforcement-area+json")
+                        .withBody("{\"enforcingCourtCode\":2222,\"accountDivisionCode\":26}")));
+
+        final EnforcementNotificationEntity notification = awaitFinal(notifyShare(ENFORCEMENT, "flow-it-area-back"));
+
+        assertThat(notification.getStatus()).isEqualTo(NotificationStatus.PUBLISHED);
+        assertThat(notification.getAccountingDivisionCode()).isEqualTo(26);
+        STUBS.verify(1, postRequestedFor(urlEqualTo(GATEWAY_PATH)));
+        assertThat(STUBS.findAll(getRequestedFor(urlPathEqualTo(ENFORCEMENT_AREA)))).hasSize(2);
+        assertThat(publishedGobDataEvents()).singleElement().satisfies(event -> {
+            assertThat(GobDataEventContract.violations(event)).isEmpty();
+            assertThat(Fixtures.MAPPER.readTree(event).path("accountingDivisionCode").asInt()).isEqualTo(26);
+        });
+        assertThat(repository.findByCorrelationId(notification.getId())).singleElement()
+                .satisfies(row -> assertThat(row.getStatus()).isEqualTo(SubmissionStatus.SUCCEEDED));
+        assertThat(withoutTempDiagnostics(output.getAll())).doesNotContain("ZZ99 9ZZ", "ZZ99%209ZZ", "ZZ99+9ZZ");
+    }
+
+    // R12/constitution V: GOB slower than the gateway read timeout: the outcome at GOB is unknown, so the share is never
+    // resent, not by a retry of the stage either; the notification ends GOB_FAILED and nothing is published
+    @Test
+    void gob_timeout_should_end_gob_failed_without_a_resend_or_an_event() {
+        publishedGobDataEvents();
+        STUBS.stubFor(post(urlEqualTo(GATEWAY_PATH)).willReturn(aResponse()
+                .withStatus(200).withHeader("Content-Type", "application/json").withBody(GATEWAY_RESPONSE).withFixedDelay(2500)));
+
+        final EnforcementNotificationEntity notification = awaitFinal(notifyShare(ENFORCEMENT, "flow-it-gob-timeout"));
+
+        assertThat(notification.getStatus()).isEqualTo(NotificationStatus.GOB_FAILED);
+        assertThat(notification.getLastError()).isEqualTo("FAILED");
+        assertThat(repository.findByCorrelationId(notification.getId())).singleElement().satisfies(row -> {
+            assertThat(row.getStatus()).isEqualTo(SubmissionStatus.FAILED);
+            assertThat(row.getErrorDetail()).isEqualTo("TIMEOUT – outcome at GOB unknown");
+            assertThat(row.getHttpStatus()).isNull();
+        });
+        await().atMost(PROCESSING_TIMEOUT).untilAsserted(() -> assertThat(jobsRepository.count()).isZero());
+        STUBS.verify(1, postRequestedFor(urlEqualTo(GATEWAY_PATH)));
+        assertThat(publishedGobDataEvents()).isEmpty();
+    }
+
     // FR-016: GOB rejects: recorded, no GOB data event, so the held NOWs stay held; never re-sent automatically
     @Test
     void gob_rejection_should_end_without_an_event_and_not_be_resent() {
@@ -239,12 +292,12 @@ class NotificationFlowIntegrationTest extends EmbeddedBrokerIntegrationTestBase 
     void reshare_received_while_the_first_share_is_at_gob_should_wait_then_publish_the_reused_data(final CapturedOutput output) {
         publishedGobDataEvents();
         // the first share is held at GOB (below the gateway read timeout of 1000 ms) while the reshare is processed
-        STUBS.stubFor(com.github.tomakehurst.wiremock.client.WireMock.post(urlEqualTo(GATEWAY_PATH)).willReturn(aResponse()
+        STUBS.stubFor(post(urlEqualTo(GATEWAY_PATH)).willReturn(aResponse()
                 .withStatus(200).withHeader("Content-Type", "application/json").withBody(GATEWAY_RESPONSE).withFixedDelay(700)));
         final UUID firstShare = notifyShare(ENFORCEMENT, "flow-it-wait-first");
         // the SENDING row is committed before the gateway call: from here the first share is in progress at GOB
         await().atMost(PROCESSING_TIMEOUT).until(() -> repository.findAll().stream()
-                .anyMatch(row -> row.getStatus() == uk.gov.hmcts.cp.entity.SubmissionStatus.SENDING));
+                .anyMatch(row -> row.getStatus() == SubmissionStatus.SENDING));
 
         final UUID reshare = notifyShare(RESHARE, "flow-it-wait-reshare");
 

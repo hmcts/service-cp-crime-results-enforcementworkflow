@@ -41,6 +41,9 @@ class SubmissionStoreIntegrationTest extends IntegrationTestBase {
     @Autowired
     private GobSentOffenceRepository sentOffenceRepository;
 
+    @Autowired
+    private StaleSubmissionSweeper sweeper;
+
     @AfterEach
     void cleanUp() {
         sentOffenceRepository.deleteAll();
@@ -59,7 +62,7 @@ class SubmissionStoreIntegrationTest extends IntegrationTestBase {
 
         assertThat(sentOffenceRepository.findAll()).hasSize(2).allSatisfy(row -> {
             assertThat(row.getSubmissionId()).isEqualTo(id);
-            assertThat(row.getCorrelationId()).isEqualTo(ids.correlation);
+            assertThat(row.getCaseId()).isEqualTo(ids.prosecutionCase);
         });
     }
 
@@ -224,6 +227,62 @@ class SubmissionStoreIntegrationTest extends IntegrationTestBase {
                 MappingFailureReason.CASE_URN_INVALID, "caseUrn blank or longer than 36");
 
         assertThat(repository.findAll()).singleElement().satisfies(row -> assertThat(row.getCaseUrn()).isEmpty());
+    }
+
+    // boundary: a caseUrn of exactly 36 characters is kept as it is; a missing one is stored empty (the column is NOT NULL)
+    @Test
+    void case_urn_of_exactly_36_should_be_kept_and_a_missing_one_stored_empty() {
+        final Ids longest = new Ids();
+        final Ids missing = new Ids();
+
+        store.recordSkippedNoResultCode(longest.key("E".repeat(36)), List.of());
+        store.recordMappingFailed(missing.key(null), MappingFailureReason.CASE_URN_INVALID, "caseUrn blank or longer than 36");
+
+        assertThat(store.findExisting(longest.correlation, longest.prosecutionCase, longest.defendant)).isPresent();
+        assertThat(repository.findByCorrelationId(longest.correlation)).singleElement()
+                .satisfies(row -> assertThat(row.getCaseUrn()).isEqualTo("E".repeat(36)));
+        assertThat(repository.findByCorrelationId(missing.correlation)).singleElement()
+                .satisfies(row -> assertThat(row.getCaseUrn()).isEmpty());
+    }
+
+    // R19 end to end on the database: the sweeper fails only SENDING rows older than the threshold, never resends
+    @Test
+    void stale_sweep_should_fail_only_old_sending_rows() {
+        final Ids stale = new Ids();
+        final Ids fresh = new Ids();
+        final Ids oldSucceeded = new Ids();
+        insert(stale, SubmissionStatus.SENDING, Instant.now().minus(Duration.ofMinutes(10)));
+        insert(fresh, SubmissionStatus.SENDING, Instant.now());
+        insert(oldSucceeded, SubmissionStatus.SUCCEEDED, Instant.now().minus(Duration.ofMinutes(10)));
+
+        sweeper.sweep();
+
+        assertThat(repository.findByCorrelationId(stale.correlation)).singleElement().satisfies(row -> {
+            assertThat(row.getStatus()).isEqualTo(SubmissionStatus.FAILED);
+            assertThat(row.getErrorDetail()).isEqualTo(SubmissionStore.OUTCOME_UNKNOWN_INTERRUPTED);
+            assertThat(row.getUpdatedAt()).isAfter(Instant.now().minus(Duration.ofMinutes(1)));
+        });
+        assertThat(repository.findByCorrelationId(fresh.correlation)).singleElement()
+                .satisfies(row -> assertThat(row.getStatus()).isEqualTo(SubmissionStatus.SENDING));
+        assertThat(repository.findByCorrelationId(oldSucceeded.correlation)).singleElement()
+                .satisfies(row -> assertThat(row.getStatus()).isEqualTo(SubmissionStatus.SUCCEEDED));
+    }
+
+    // R12: a failure with an unknown outcome keeps what was sent, so support can see it; nothing is resent
+    @Test
+    void record_failed_should_keep_the_request_payload_and_items_sent() {
+        final Ids ids = new Ids();
+        final UUID offence = UUID.randomUUID();
+        final UUID id = recorded(store.recordSending(ids.key(), "{\"caseUrn\":\"E012345678\"}", List.of(SentItem.offence(offence))));
+
+        store.recordFailed(id, null, "TIMEOUT – outcome at GOB unknown");
+
+        final HearingResultSubmissionEntity row = repository.findById(id).orElseThrow();
+        assertThat(row.getStatus()).isEqualTo(SubmissionStatus.FAILED);
+        assertThat(row.getHttpStatus()).isNull();
+        assertThat(row.getRequestPayload()).contains("E012345678");
+        // the offence stays recorded as sent: its outcome at GOB is unknown, so it is never sent again by a later share
+        assertThat(sentOffenceRepository.findAll()).singleElement().satisfies(sent -> assertThat(sent.getOffenceId()).isEqualTo(offence));
     }
 
     @Test

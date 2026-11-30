@@ -111,13 +111,15 @@ public abstract class WorkflowStubsIntegrationTestBase extends IntegrationTestBa
         deleteRows();
     }
 
+    // bulk deletes: deleteAll() loads then deletes row by row, and fails (StaleStateException) when the task manager
+    // removes a job it just completed in between; children before parents (foreign keys)
     protected void deleteRows() {
-        jobsRepository.deleteAll();
-        notificationNowRepository.deleteAll();
-        notificationRepository.deleteAll();
-        sentOffenceRepository.deleteAll();
-        repository.deleteAll();
-        resultNotificationRepository.deleteAll();
+        jobsRepository.deleteAllInBatch();
+        notificationNowRepository.deleteAllInBatch();
+        notificationRepository.deleteAllInBatch();
+        sentOffenceRepository.deleteAllInBatch();
+        repository.deleteAllInBatch();
+        resultNotificationRepository.deleteAllInBatch();
     }
 
     /** Stage 1's processing of a fixture under a new notification (one NOW request for the fixture's defendant). */

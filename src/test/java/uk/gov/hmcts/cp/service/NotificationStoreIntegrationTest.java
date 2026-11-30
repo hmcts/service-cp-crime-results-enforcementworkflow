@@ -85,6 +85,51 @@ class NotificationStoreIntegrationTest extends WorkflowStubsIntegrationTestBase 
         assertThat(store.nowsOf(id)).hasSize(1);
     }
 
+    // new GOB data is SUBMITTED; stage 2 starts counting its own attempts; no enforcement area stores no code (CIMD-4640)
+    @Test
+    void new_gob_data_without_a_code_should_be_submitted_with_its_attempts_reset() {
+        final UUID id = newNotification(UUID.randomUUID(), LocalDate.parse("2026-05-03"));
+        final UUID submissionId = insertSucceeded(id);
+        store.markProcessing(id);
+        store.markProcessing(id);
+        assertThat(notification(id).getAttempts()).isEqualTo(2);
+
+        store.markReadyToPublish(id, submissionId, FIXTURE_MASTER_DEFENDANT_ID, false, null);
+
+        final EnforcementNotificationEntity notification = notification(id);
+        assertThat(notification.getStatus()).isEqualTo(NotificationStatus.SUBMITTED);
+        assertThat(notification.getStatus().isReadyToPublish()).isTrue();
+        assertThat(notification.getGobDataReused()).isFalse();
+        assertThat(notification.getMasterDefendantId()).isEqualTo(FIXTURE_MASTER_DEFENDANT_ID);
+        assertThat(notification.getAccountingDivisionCode()).isNull();
+        assertThat(notification.getAttempts()).isZero();
+    }
+
+    // FR-009: only a first-time share holds a reshare back; another reshare of the hearing in progress does not
+    @Test
+    void reshare_in_progress_should_not_hold_another_reshare_back() {
+        final UUID hearingId = UUID.randomUUID();
+        final UUID earlierReshare = newNotification(hearingId, LocalDate.parse("2026-05-03"));
+        final EnforcementNotificationEntity earlier = notification(earlierReshare);
+        earlier.setReshare(true);
+        notificationRepository.saveAndFlush(earlier);
+        final UUID reshare = newNotification(hearingId, LocalDate.parse("2026-05-03"));
+
+        assertThat(store.firstShareInProgress(hearingId, reshare)).isFalse();
+    }
+
+    // a missing error stays missing (no "null" text) and a short one is kept whole
+    @Test
+    void error_within_the_column_should_be_kept_whole() {
+        final UUID id = newNotification(UUID.randomUUID(), LocalDate.parse("2026-05-03"));
+
+        store.markFinal(id, NotificationStatus.GOB_FAILED, "E".repeat(255));
+        assertThat(notification(id).getLastError()).hasSize(255);
+
+        store.markFinal(id, NotificationStatus.SKIPPED_NOT_ENFORCEMENT, null);
+        assertThat(notification(id).getLastError()).isNull();
+    }
+
     @Test
     void long_error_should_be_truncated_to_the_column() {
         final UUID id = newNotification(UUID.randomUUID(), LocalDate.parse("2026-05-03"));

@@ -143,6 +143,65 @@ class EnforcementNotificationApiIntegrationTest extends EmbeddedBrokerIntegratio
         assertThat(rowCounts()).containsExactly(before);
     }
 
+    // boundary: exactly 50 NOW requests is within the contract
+    @Test
+    void fifty_now_requests_should_be_accepted_and_stored() throws Exception {
+        final UUID[] requestIds = new UUID[50];
+        for (int i = 0; i < requestIds.length; i++) {
+            requestIds[i] = UUID.randomUUID();
+        }
+
+        final String response = notify(FUNCTION_APP_USER, body(requestIds)).andExpect(status().isAccepted())
+                .andReturn().getResponse().getContentAsString();
+
+        final UUID notificationId = UUID.fromString(Fixtures.MAPPER.readTree(response).path("notificationId").asString());
+        assertThat(notificationNowRepository.findByNotificationId(notificationId)).hasSize(50);
+    }
+
+    // FR-011: a repeat is the same set of request ids; the order they come in does not make it a new notification
+    @Test
+    void repeated_notification_with_its_request_ids_in_another_order_should_be_the_same_notification() throws Exception {
+        final UUID first = UUID.randomUUID();
+        final UUID second = UUID.randomUUID();
+        final String earlier = notify(FUNCTION_APP_USER, body(first, second)).andExpect(status().isAccepted())
+                .andReturn().getResponse().getContentAsString();
+        final long[] before = rowCounts();
+
+        final String repeated = notify(FUNCTION_APP_USER, body(second, first)).andExpect(status().isAccepted())
+                .andReturn().getResponse().getContentAsString();
+
+        assertThat(repeated).isEqualTo(earlier);
+        assertThat(rowCounts()).containsExactly(before);
+    }
+
+    // FR-011: the same request id for another master defendant is not a repeat
+    @Test
+    void known_request_id_for_another_master_defendant_should_be_a_conflict() throws Exception {
+        final UUID requestId = UUID.randomUUID();
+        notify(FUNCTION_APP_USER, body(requestId)).andExpect(status().isAccepted());
+        final long[] before = rowCounts();
+
+        notify(FUNCTION_APP_USER, body(requestId).replace(MASTER_DEFENDANT_ID.toString(), UUID.randomUUID().toString()))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.error").value("CONFLICT"));
+
+        assertThat(rowCounts()).containsExactly(before);
+    }
+
+    @Test
+    void missing_hearing_id_hearing_date_or_request_id_should_be_rejected() throws Exception {
+        final long[] before = rowCounts();
+
+        notify(FUNCTION_APP_USER, body(UUID.randomUUID()).replace("\"hearingId\":\"" + HEARING_ID + "\",", ""))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.error").value("INVALID"));
+        notify(FUNCTION_APP_USER, body(UUID.randomUUID()).replace("\"hearingDate\":\"2026-10-19\",", ""))
+                .andExpect(status().isBadRequest());
+        notify(FUNCTION_APP_USER, "{\"hearingId\":\"" + HEARING_ID + "\",\"hearingDate\":\"2026-10-19\",\"isReshare\":false,"
+                + "\"nows\":[{\"masterDefendantId\":\"" + MASTER_DEFENDANT_ID + "\"}]}").andExpect(status().isBadRequest());
+        notify(FUNCTION_APP_USER, "not json").andExpect(status().isBadRequest());
+
+        assertThat(rowCounts()).containsExactly(before);
+    }
+
     @Test
     void invalid_hearing_date_or_master_defendant_id_should_be_rejected() throws Exception {
         final long[] before = rowCounts();

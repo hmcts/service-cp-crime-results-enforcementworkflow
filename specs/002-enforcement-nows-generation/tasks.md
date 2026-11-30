@@ -255,7 +255,7 @@ Fixed in H:
 Fixed in W:
 - [X] R2-W1 Flyway: `V1.003` split into `V1.003` (share correlation key), `V1.004` (reuse-lookup index) and `V1.005` (`gob_sent_offence`), one change per file (constitution III). Not applied in any shared environment (the branch was never deployed); a local database that applied the old `V1.003` must be recreated.
 - [X] R2-W2 FR-018 wording: an offence also counts as sent when the send was attempted and failed before reaching GOB (`NOT_SENT`, replayed by CIMD-4259), as the code and data-model always did.
-- [X] R2-W3 Tests: reshare without `sharedTime` / `hearingDay`; `NowsHandoverFailureIntegrationTest` reference-data stubs on the results' ordered dates. Docs: quickstart scenario 11 detail, data-model `SKIPPED_NO_RESULT_CODE` reuse, README `bootRun` with `HEARING_NOWS_URL`; synthetic case URN in `specs/docs/CIMD-4246-gap-analysis.md`.
+- [X] R2-W3 Tests: reshare without `sharedTime` / `hearingDay`; `NowsHandoverFailureIntegrationTest` reference-data stubs on the results' ordered dates. Docs: quickstart scenario 11 detail, data-model `SKIPPED_NO_RESULT_CODE` reuse, README `bootRun` with `HEARING_NOWS_URL`; synthetic case URN in `../docs/docs-2026-09/CIMD-4246-gap-analysis.md`.
 
 Verified compatible (no change needed): cpp-context-subscriptions (latest main) validates every enforcement NOW event (with or without `financialOrderDetails` before the merge) and every non-enforcement one against its full schema chain; it reads only `hearingId` and `nowContent`. W↔H hand-over, correlation vectors, GOB `nowsDataItems` model, hearing-resulted fields and Progression query re-checked.
 

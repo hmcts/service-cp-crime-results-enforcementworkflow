@@ -4,7 +4,7 @@
 **Created**: 2026-11-15
 **Status**: Approved (2026-11-15, user)
 **Jira**: CIMD-4251 (parent epic CIMD-2862 "4. Post hearing results (outcome) back to enforcement")
-**Source**: `specs/docs/CIMD-4251.doc` (12/Nov/26 export; same requirements as `specs/docs/CIMD-4251.pdf`, 25/09/26)
+**Source**: `../docs/tickets/CIMD-4251.doc` (12/Nov/26 export; same requirements as `../docs/tickets/CIMD-4251.pdf`, 25/09/26)
 **Input**: User description: "CIMD-4251: Include Payment Terms in the hearingResultRequest payload sent to GOB Libra when payment data is captured in the result. Replaces 001's deferred T069 (PaymentTermsMapper). Decided 2026-11-15: paymentTerms is optional in our contract (as in Libra v0.6.0 and AC2), so with no Payment Terms result the block is omitted and no paymentDueDate placeholder is needed (resolves 001 T066 paymentDueDate ruling / research R13). Open (left for later, do not guess): the exact CP prompt references and value formats for IAMT, PF, LSA, instalmentStartDate, PBD, PAYMENT_CARD_REQUIRED, PARENT_GAURDIAN_TO_PAY, and how PF values map to W/M/F."
 
 ## Context

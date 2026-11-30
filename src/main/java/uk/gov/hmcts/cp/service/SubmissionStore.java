@@ -179,11 +179,9 @@ public class SubmissionStore {
         final GobSentOffenceEntity row = new GobSentOffenceEntity();
         row.setId(UUID.randomUUID());
         row.setCaseId(key.caseId());
-        row.setDefendantId(key.defendantId());
         row.setOffenceId(item.offenceId());
         row.setJudicialResultId(item.judicialResultId());
         row.setSubmissionId(submissionId);
-        row.setCorrelationId(key.correlationId());
         return row;
     }
 

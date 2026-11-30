@@ -22,6 +22,9 @@ import static uk.gov.hmcts.cp.support.TestEvents.WC_TYPE;
 import static uk.gov.hmcts.cp.support.TestEvents.defendantOf;
 import static uk.gov.hmcts.cp.support.TestEvents.result;
 import static uk.gov.hmcts.cp.support.TestEvents.withResults;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.never;
+import static org.mockito.ArgumentMatchers.isNull;
 
 class ResultCodeResolverTest {
 
@@ -155,6 +158,48 @@ class ResultCodeResolverTest {
                 base.hearing().courtApplications()), base.isReshare(), base.sharedTime(), base.hearingDay());
 
         assertThat(resolver.resolve(event, noMasterId).cpShortCodes()).containsExactly("SC");
+    }
+
+    // R16: a hearing-level result is the defendant's when CP populated only the defendant id; another defendant's is not
+    @Test
+    void hearing_level_result_should_match_by_defendant_id_and_never_take_another_defendants_result() {
+        final HearingResultedEvent base = withResults(List.of(result(SC_TYPE)), List.of(), List.of());
+        final HearingResultedEvent.Defendant d = defendantOf(base);
+        final HearingResultedEvent.ProsecutionCase pc = base.hearing().prosecutionCases().getFirst();
+        final HearingResultedEvent event = new HearingResultedEvent(new HearingResultedEvent.Hearing(base.hearing().id(),
+                base.hearing().courtCentre(), base.hearing().prosecutionCases(),
+                List.of(new HearingResultedEvent.DefendantJudicialResult(null, d.id(), result(WC_TYPE)),
+                        new HearingResultedEvent.DefendantJudicialResult(UUID.randomUUID(), UUID.randomUUID(), result(TFOUT_TYPE))),
+                base.hearing().courtApplications()), base.isReshare(), base.sharedTime(), base.hearingDay());
+
+        assertThat(resolver.resolve(event, pc.defendants().getFirst()).gobCodes()).containsExactly("SC", "DW");
+    }
+
+    // a result without a result type cannot be looked up: it is left out without asking reference data
+    @Test
+    void result_without_a_result_type_should_be_ignored_without_a_lookup() {
+        final HearingResultedEvent.JudicialResult untyped =
+                new HearingResultedEvent.JudicialResult(UUID.randomUUID(), null, "label", LocalDate.parse("2026-05-03"), List.of(), null, null, null);
+        final HearingResultedEvent event = withResults(List.of(untyped, result(SC_TYPE)), List.of(), List.of());
+
+        final ResolvedCodes codes = resolver.resolve(event, defendantOf(event));
+
+        assertThat(codes.gobCodes()).containsExactly("SC");
+        assertThat(codes.droppedCodes()).isEmpty();
+        assertThat(codes.results()).hasSize(1);
+        verify(referenceData, never()).findShortCode(isNull(), any());
+    }
+
+    // no results at any level: nothing to send and nothing dropped (the processor records SKIPPED_NO_RESULT_CODE)
+    @Test
+    void defendant_without_results_should_give_no_codes() {
+        final HearingResultedEvent event = withResults(List.of(), List.of(), List.of());
+
+        final ResolvedCodes codes = resolver.resolve(event, defendantOf(event));
+
+        assertThat(codes.gobCodes()).isEmpty();
+        assertThat(codes.droppedCodes()).isEmpty();
+        verifyNoInteractions(referenceData);
     }
 
     // feature 002 T045: each result keeps its offence (or none), ids, codes and adjournment marker

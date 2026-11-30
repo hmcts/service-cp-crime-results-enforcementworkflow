@@ -6,10 +6,10 @@
 **Input**: User description: "CIMD-4246: When an Enforcement case (prosecutionAuthorityOUCode GAPGD00) defendant offence is resulted in Common Platform (public.events.hearing.hearing-resulted), send a HearingResultedRequest to GOB (Libra) via service-cp-crime-results-enforcementgateway and Azure APIM, requesting the NOWS data items matching the resulted short codes, and persist the returned HearingResultedResponse for later NOWS generation. Reshares never call GOB; out-of-scope shapes (multi-defendant, multi-case, linked application) are ignored. Decisions: specs/docs/CIMD-4246-gap-analysis.md; stories CIMD-4246..4256."
 
 **Source material**:
-- Jira stories `specs/docs/CIMD-4246.pdf` … `CIMD-4256.pdf`
-- Confluence `specs/docs/CCT-1222-Details-20260925.pdf`
-- GOB contract `specs/docs/libra-gateway-hearing-events-openapi-v0.4.0.yml`
-- Decision log `specs/docs/CIMD-4246-gap-analysis.md`
+- Jira stories `../docs/tickets/CIMD-4246.pdf` … `CIMD-4256.pdf`
+- Confluence `../docs/docs-2026-09/CCT-1222-Details-20260925.pdf`
+- GOB contract `../docs/api-docs/libra-gateway-hearing-events-openapi-v0.4.0.yml`
+- Decision log `../docs/docs-2026-09/CIMD-4246-gap-analysis.md`
 
 ## Clarifications
 

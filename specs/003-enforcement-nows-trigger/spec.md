@@ -8,7 +8,7 @@
 
 **Sources**: `specs/docs/DATAIN-Triggering NOWs Generation for Enforcement Hearings.-201026-144614.pdf` (architect, latest,
 not final; supersedes `…-191026-141134.pdf`),
-`specs/docs/CCT-1222-design-change-analysis.md` (pre-spec analysis, 2026-10-16), the developer's answers of 2026-10-19.
+`../docs/docs-2026-09/CCT-1222-design-change-analysis.md` (pre-spec analysis, 2026-10-16), the developer's answers of 2026-10-19.
 
 **Relationship to earlier features**: this feature changes **how** the enforcement flow is triggered, **how** each result
 reaches GOB once, and **how** GOB's data reaches the NOWS service. It keeps, unchanged, what features 001 and 002 decided
