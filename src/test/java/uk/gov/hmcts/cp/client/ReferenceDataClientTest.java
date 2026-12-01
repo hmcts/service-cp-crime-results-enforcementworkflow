@@ -62,6 +62,51 @@ class ReferenceDataClientTest {
         server.verify();
     }
 
+    // CIMD-4667: courtroom OU code
+    private static final UUID ROOM_ID = UUID.fromString("76ed7dea-2897-4f63-b1cb-67272423c382");
+    private static final String COURTROOM_URL = BASE_URL
+            + "/referencedata-query-api/query/api/rest/referencedata/police-opt-courtroom-mappings?courtRoomUuid=" + ROOM_ID;
+
+    @Test
+    void should_return_the_first_courtroom_ou_code_with_vendor_accept_and_cjscppuid_headers() {
+        server.expect(once(), requestTo(COURTROOM_URL))
+                .andExpect(method(GET))
+                .andExpect(header("Accept", "application/vnd.referencedata.query.get.police-opt-courtroom-ou-courtroom-code+json"))
+                .andExpect(header("CJSCPPUID", CJSCPPUID))
+                .andRespond(withSuccess("{\"ouCourtRoomCodes\":[\"\",\"B01LY01\",\"B01LY02\"]}", MediaType.APPLICATION_JSON));
+
+        assertThat(client.findCourtroomOuCode(ROOM_ID)).contains("B01LY01");
+        server.verify();
+    }
+
+    @Test
+    void courtroom_without_codes_should_return_empty() {
+        server.expect(requestTo(COURTROOM_URL)).andRespond(withSuccess("{\"ouCourtRoomCodes\":[]}", MediaType.APPLICATION_JSON));
+
+        assertThat(client.findCourtroomOuCode(ROOM_ID)).isEmpty();
+    }
+
+    @Test
+    void courtroom_not_found_should_return_empty() {
+        server.expect(requestTo(COURTROOM_URL)).andRespond(withStatus(NOT_FOUND));
+
+        assertThat(client.findCourtroomOuCode(ROOM_ID)).isEmpty();
+    }
+
+    @Test
+    void courtroom_lookup_server_error_should_throw_reference_data_unavailable() {
+        server.expect(requestTo(COURTROOM_URL)).andRespond(withStatus(SERVICE_UNAVAILABLE));
+
+        assertThatThrownBy(() -> client.findCourtroomOuCode(ROOM_ID)).isInstanceOf(ReferenceDataUnavailableException.class);
+    }
+
+    @Test
+    void courtroom_lookup_transport_failure_should_throw_reference_data_unavailable() {
+        server.expect(requestTo(COURTROOM_URL)).andRespond(withException(new java.net.SocketTimeoutException("Read timed out")));
+
+        assertThatThrownBy(() -> client.findCourtroomOuCode(ROOM_ID)).isInstanceOf(ReferenceDataUnavailableException.class);
+    }
+
     @Test
     void not_found_should_return_empty() {
         server.expect(requestTo(URL)).andRespond(withStatus(NOT_FOUND));

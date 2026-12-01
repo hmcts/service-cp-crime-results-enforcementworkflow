@@ -1,5 +1,6 @@
 package uk.gov.hmcts.cp.client;
 
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Qualifier;
 import uk.gov.hmcts.cp.config.ClientProperties;
@@ -11,6 +12,7 @@ import org.springframework.web.client.RestClientResponseException;
 import uk.gov.hmcts.cp.diagnostics.TempPayloadLog;
 
 import java.time.LocalDate;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -38,6 +40,9 @@ public class ReferenceDataClient {
     private static final String ACCEPT_ENFORCEMENT_AREA = "application/vnd.referencedata.query.enforcement-area+json";
     private static final String BY_POSTCODE = "postcode";
     private static final String BY_LJA_CODE = "localJusticeAreaNationalCourtCode";
+
+    /* default */ static final String COURTROOM_MAPPINGS_PATH = "/referencedata-query-api/query/api/rest/referencedata/police-opt-courtroom-mappings";
+    private static final String ACCEPT_COURTROOM_OU_CODE = "application/vnd.referencedata.query.get.police-opt-courtroom-ou-courtroom-code+json";
 
     private final RestClient restClient;
     private final String cjscppuid;
@@ -102,6 +107,35 @@ public class ReferenceDataClient {
         return code;
     }
 
+    /**
+     * The courtroom's OU code (e.g. {@code B01LY01}): the first one reference data maps the courtroom to, as Progression,
+     * Results and the enforcement gateway do (CIMD-4667). Empty when reference data has no mapping for it (404, or none in
+     * the reply).
+     *
+     * @throws ReferenceDataUnavailableException when reference data fails or can't be reached
+     */
+    public Optional<String> findCourtroomOuCode(final UUID courtRoomId) {
+        Optional<String> ouCode;
+        try {
+            final CourtroomOuCodes codes = restClient.get()
+                    .uri(uri -> uri.path(COURTROOM_MAPPINGS_PATH).queryParam("courtRoomUuid", courtRoomId).build())
+                    .header("Accept", ACCEPT_COURTROOM_OU_CODE)
+                    .header("CJSCPPUID", cjscppuid)
+                    .retrieve()
+                    .body(CourtroomOuCodes.class);
+            ouCode = Optional.ofNullable(codes).map(CourtroomOuCodes::ouCourtRoomCodes)
+                    .flatMap(list -> list.stream().filter(code -> code != null && !code.isBlank()).findFirst());
+        } catch (HttpClientErrorException.NotFound e) {
+            log.info("No courtroom OU code mapping in reference data for courtroom {}", courtRoomId);
+            ouCode = Optional.empty();
+        } catch (RestClientException e) {
+            log.warn("Courtroom OU code lookup failed for courtroom {} ({})", courtRoomId, e.getClass().getSimpleName());
+            throw new ReferenceDataUnavailableException("Courtroom OU code lookup failed for courtroom " + courtRoomId + ": "
+                    + e.getClass().getSimpleName(), e);
+        }
+        return ouCode;
+    }
+
     /** Drops every cached shortCode. Used by the scenario integration tests, and the hook for T081's scheduled refresh. */
     public void clearCache() {
         cache.clear();
@@ -149,5 +183,9 @@ public class ReferenceDataClient {
     }
 
     private record CacheKey(UUID id, LocalDate on) {
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    private record CourtroomOuCodes(List<String> ouCourtRoomCodes) {
     }
 }

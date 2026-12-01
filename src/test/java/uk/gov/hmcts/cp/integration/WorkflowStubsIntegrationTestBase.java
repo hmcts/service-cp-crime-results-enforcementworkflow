@@ -47,6 +47,7 @@ public abstract class WorkflowStubsIntegrationTestBase extends IntegrationTestBa
             {"caseUrn":"E012345678","timestamp":"2026-05-03T14:30:00Z","correlationId":"9f3d2e42-8d30-4d16-9dd6-6d4e26889d5c",\
             "nowsDataItems":{"accountBalance":125.5}}""";
     protected static final String DEFINITIONS = "/referencedata-query-api/query/api/rest/referencedata/result-definitions/";
+    protected static final String COURTROOM_MAPPINGS = "/referencedata-query-api/query/api/rest/referencedata/police-opt-courtroom-mappings";
     protected static final String ENFORCEMENT_AREA = "/referencedata-query-api/query/api/rest/referencedata/enforcement-area";
     protected static final String RESULTS_PATH = "/results-query-api/query/api/rest/results/hearingDetails/internal/";
     /** The master defendant id of the enforcement fixture's defendant (distinct from its defendant id, so a mix-up fails). */

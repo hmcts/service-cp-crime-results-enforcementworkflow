@@ -42,12 +42,13 @@ public class HearingResultedRequestMapper {
     private static final int COURT_HEARING_LOCATION_MAX = 7;
 
     private final PaymentTermsMapper paymentTermsMapper;
+    private final CourtHearingLocationResolver courtHearingLocationResolver;
 
     public MappingResult map(final HearingResultedEvent event, final SelectionResult.Selected selection,
                              final ResolvedCodes codes, final Optional<NowsDataRequest> nowsDataRequest) {
         final String caseUrn = selection.prosecutionCase().prosecutionCaseIdentifier().caseURN();
         final Defendant defendant = selection.defendant();
-        final String courtHearingLocation = event.hearing().courtCentre() != null ? event.hearing().courtCentre().code() : null;
+        final String courtCentreCode = event.hearing().courtCentre() != null ? event.hearing().courtCentre().code() : null;
         final MappingResult result;
         if (isBlank(caseUrn) || caseUrn.length() > IDENTIFIER_MAX) {
             result = failed(MappingFailureReason.CASE_URN_INVALID, "caseUrn blank or longer than " + IDENTIFIER_MAX);
@@ -60,10 +61,12 @@ public class HearingResultedRequestMapper {
             result = failed(MappingFailureReason.ADDRESS1_MISSING, "defendant address1 missing");
         } else if (event.hearingDay() == null) {
             result = failed(MappingFailureReason.DATE_OF_HEARING_MISSING, "event hearingDay missing");
-        } else if (isBlank(courtHearingLocation) || courtHearingLocation.length() > COURT_HEARING_LOCATION_MAX) {
+        } else if (isBlank(courtCentreCode) || courtCentreCode.length() > COURT_HEARING_LOCATION_MAX) {
             result = failed(MappingFailureReason.COURT_HEARING_LOCATION_INVALID,
                     "hearing courtCentre.code missing or longer than " + COURT_HEARING_LOCATION_MAX);
         } else {
+            // CIMD-4667: the courtroom's OU code, looked up only once the share is otherwise sendable
+            final String courtHearingLocation = courtHearingLocationResolver.resolve(event.hearing().courtCentre());
             result = switch (paymentTermsMapper.map(codes)) {
                 case PaymentTermsOutcome.Unsendable unsendable -> failed(unsendable.reason(), unsendable.detail());
                 case PaymentTermsOutcome.Block block -> new MappingResult.Mapped(
