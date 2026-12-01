@@ -23,12 +23,20 @@ public record HearingResultedEvent(Hearing hearing, Boolean isReshare, Instant s
                           List<CourtApplication> courtApplications) {
     }
 
-    /** {@code lja} is enriched on hearing results (core {@code courtCentre.json}); its code finds the enforcement area (CIMD-4640). */
+    /**
+     * {@code code} is the court centre's OU code (e.g. {@code B01LY00}); {@code roomId} is the courtroom's reference data id,
+     * which finds the courtroom's own OU code for {@code courtHearingLocation} (CIMD-4667). {@code lja} is enriched on
+     * hearing results (core {@code courtCentre.json}); its code finds the enforcement area (CIMD-4640).
+     */
     @JsonIgnoreProperties(ignoreUnknown = true)
-    public record CourtCentre(String code, Lja lja) {
+    public record CourtCentre(String code, UUID roomId, Lja lja) {
 
         public CourtCentre(final String code) {
-            this(code, null);
+            this(code, null, null);
+        }
+
+        public CourtCentre(final String code, final Lja lja) {
+            this(code, null, lja);
         }
     }
 

@@ -4,6 +4,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import tools.jackson.databind.JsonNode;
+import uk.gov.hmcts.cp.client.ReferenceDataClient;
 import uk.gov.hmcts.cp.config.PayloadJson;
 import uk.gov.hmcts.cp.config.PaymentTermsProperties;
 import uk.gov.hmcts.cp.event.HearingResultedEvent;
@@ -27,6 +28,10 @@ import uk.gov.hmcts.cp.openapi.model.NowsDataItemName;
 import uk.gov.hmcts.cp.openapi.model.HearingResult;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
 
 class HearingResultedRequestMapperTest {
 
@@ -241,7 +246,8 @@ class HearingResultedRequestMapperTest {
                 List.of(new HearingResultedEvent.JudicialResultPrompt("test-pay-by-date", "pay by", "2031-05-16")))), List.of());
         final HearingResultedEvent event = Fixtures.event("hearing-resulted-enforcement.json");
 
-        final MappingResult result = new HearingResultedRequestMapper(new PaymentTermsMapper(properties, new PaymentValueParser(properties)))
+        final MappingResult result = new HearingResultedRequestMapper(new PaymentTermsMapper(properties, new PaymentValueParser(properties)),
+                noCourtroomMapping())
                 .map(event, select(event), codes, Optional.empty());
 
         assertThat(result).isInstanceOfSatisfying(MappingResult.Mapped.class, m -> {
@@ -265,6 +271,33 @@ class HearingResultedRequestMapperTest {
     @Test
     void court_centre_code_longer_than_7_should_fail_mapping() {
         assertFailure(withCourtCentre(new HearingResultedEvent.CourtCentre("B01LY001")), MappingFailureReason.COURT_HEARING_LOCATION_INVALID);
+    }
+
+    @Test
+    void court_hearing_location_should_be_the_courtrooms_ou_code_when_reference_data_maps_the_room() {
+        final ReferenceDataClient referenceData = mock(ReferenceDataClient.class);
+        when(referenceData.findCourtroomOuCode(any())).thenReturn(Optional.of("B01LY01"));
+        final PaymentTermsProperties properties = new PaymentTermsProperties();
+        final HearingResultedEvent event = Fixtures.event("hearing-resulted-enforcement.json");
+
+        final MappingResult result = new HearingResultedRequestMapper(new PaymentTermsMapper(properties, new PaymentValueParser(properties)),
+                new CourtHearingLocationResolver(referenceData)).map(event, select(event), SC_AND_WC, Optional.empty());
+
+        assertThat(result).isInstanceOfSatisfying(MappingResult.Mapped.class,
+                m -> assertThat(m.request().getCourtHearingLocation()).isEqualTo("B01LY01"));
+    }
+
+    @Test
+    void courtroom_should_not_be_looked_up_when_the_share_cannot_be_sent() {
+        final ReferenceDataClient referenceData = mock(ReferenceDataClient.class);
+        final PaymentTermsProperties properties = new PaymentTermsProperties();
+        final HearingResultedEvent base = Fixtures.event("hearing-resulted-enforcement.json");
+        final HearingResultedEvent event = new HearingResultedEvent(base.hearing(), false, base.sharedTime(), null);
+
+        new HearingResultedRequestMapper(new PaymentTermsMapper(properties, new PaymentValueParser(properties)),
+                new CourtHearingLocationResolver(referenceData)).map(event, select(event), SC_AND_WC, Optional.empty());
+
+        verifyNoInteractions(referenceData);
     }
 
     @Test
@@ -315,7 +348,13 @@ class HearingResultedRequestMapperTest {
 
     private static HearingResultedRequestMapper mapper() {
         final PaymentTermsProperties properties = new PaymentTermsProperties();
-        return new HearingResultedRequestMapper(new PaymentTermsMapper(properties, new PaymentValueParser(properties)));
+        return new HearingResultedRequestMapper(new PaymentTermsMapper(properties, new PaymentValueParser(properties)),
+                noCourtroomMapping());
+    }
+
+    /** Reference data with no courtroom mapping: courtHearingLocation is the court centre's own code. */
+    private static CourtHearingLocationResolver noCourtroomMapping() {
+        return new CourtHearingLocationResolver(mock(ReferenceDataClient.class));
     }
 
     private static SelectionResult.Selected select(final HearingResultedEvent event) {

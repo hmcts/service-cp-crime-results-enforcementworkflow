@@ -39,6 +39,7 @@ import java.util.UUID;
 import java.util.stream.Stream;
 
 import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
+import static com.github.tomakehurst.wiremock.client.WireMock.equalTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.equalToJson;
 import static com.github.tomakehurst.wiremock.client.WireMock.get;
 import static com.github.tomakehurst.wiremock.client.WireMock.post;
@@ -97,6 +98,7 @@ class ScenarioIntegrationTest extends EmbeddedBrokerIntegrationTestBase {
         STUBS.resetAll();
         referenceDataClient.clearCache();
         scenario.referenceData().forEach(ScenarioIntegrationTest::stubReferenceData);
+        scenario.courtrooms().forEach(ScenarioIntegrationTest::stubCourtroomOuCode);
         if (scenario.gateway() != null) {
             stubGatewayReply(scenario.gateway());
         }
@@ -240,6 +242,16 @@ class ScenarioIntegrationTest extends EmbeddedBrokerIntegrationTestBase {
         STUBS.stubFor(request.willReturn(response));
     }
 
+    /** CIMD-4667: a courtroom's OU code (text) answers 200; {@code {"status": N}} answers with that status; unlisted rooms 404. */
+    private static void stubCourtroomOuCode(final String roomId, final JsonNode answer) {
+        final ResponseDefinitionBuilder response = answer.isString()
+                ? aResponse().withStatus(200)
+                        .withHeader("Content-Type", "application/vnd.referencedata.query.get.police-opt-courtroom-ou-courtroom-code+json")
+                        .withBody("{\"ouCourtRoomCodes\":[\"" + answer.asString() + "\"]}")
+                : aResponse().withStatus(answer.path("status").asInt());
+        STUBS.stubFor(get(urlPathEqualTo(COURTROOM_MAPPINGS)).withQueryParam("courtRoomUuid", equalTo(roomId)).willReturn(response));
+    }
+
     private static void stubGatewayReply(final GatewayReply reply) {
         final String body = reply.bodyText() != null ? reply.bodyText() : Fixtures.MAPPER.writeValueAsString(reply.body());
         if (reply.status() / 100 == 2 && reply.body() != null) {
@@ -269,15 +281,17 @@ class ScenarioIntegrationTest extends EmbeddedBrokerIntegrationTestBase {
      * @param events        instead of {@code event}: shares notified in order (the same fixture twice is a repeated
      *                      notification, or a first share then a reshare)
      * @param referenceData result type id (or "*") → shortCode, or {@code {"status": N}}; unlisted ids answer 404
+     * @param courtrooms    courtroom id → its OU code, or {@code {"status": N}}; unlisted rooms answer 404 (CIMD-4667)
      * @param gateway       the gateway's reply; omitted when the scenario must not reach the gateway
      */
     private record Scenario(String description, String event, List<String> events, Map<String, JsonNode> referenceData,
-                            GatewayReply gateway, Expected expected) {
+                            Map<String, JsonNode> courtrooms, GatewayReply gateway, Expected expected) {
         Scenario {
             if ((event == null) == (events == null)) {
                 throw new IllegalArgumentException("give exactly one of event and events");
             }
             referenceData = referenceData == null ? Map.of() : referenceData;
+            courtrooms = courtrooms == null ? Map.of() : courtrooms;
         }
 
         List<String> eventsInOrder() {

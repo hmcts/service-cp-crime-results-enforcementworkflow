@@ -151,7 +151,8 @@ cp:
       FIDICT: [Account Number, Account Offences and Penalties]
       FSN: [Account Number, Account Balance]
       FTTP: [Account Number, Account Balance]
-      MPSO: [Account Number, Account Balance, Account Terms to Pay, Account History]
+      # CIMD-4655: the MPSO NOW (CIMD-3065) shows an offences and penalties section, which the CIMD-4372 row left out
+      MPSO: [Account Number, Account Balance, Account Offences and Penalties, Account Terms to Pay, Account History]
       NBWT: [Account Number, Account Warrant Number, Warrant Contact Details, Days Before Release of Warrant,
              Account Balance, Account Bail Amount, Account Offences and Penalties, Account Date Imposed,
              Account Terms to Pay]
