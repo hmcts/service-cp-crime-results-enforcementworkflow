@@ -27,9 +27,8 @@ class NowsDataRequestIntegrationTest extends WorkflowStubsIntegrationTestBase {
         final String body = singlePost().getBodyAsString();
         final JsonNode items = PayloadJson.MAPPER.readTree(body).path("nowsDataRequest").path("nowsDataItems");
         assertThat(items.valueStream().map(item -> item.path("name").asString()).toList()).containsExactly(
-                // SC
-                "Account Number", "Account Balance", "Account Offences and Penalties", "Account Date Imposed",
-                "Account Terms to Pay",
+                // SC (Date Imposed comes from the offence since 2026-12-03, so no Account Date Imposed)
+                "Account Number", "Account Balance", "Account Offences and Penalties", "Account Terms to Pay",
                 // WC (the table's DW row), without the items SC already asked for
                 "Account Warrant Number", "Warrant Contact Details");
         assertThat(LibraContract.hearingResultedRequestViolations(body)).isEmpty();

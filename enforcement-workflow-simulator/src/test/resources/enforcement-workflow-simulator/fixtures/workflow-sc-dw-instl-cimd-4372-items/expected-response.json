@@ -1,43 +1,73 @@
 {
-  "caseUrn": "E012345678",
-  "timestamp": "2026-11-19T11:45:23Z",
-  "correlationId": "4634a2b1-0000-4000-8000-000000000001",
-  "nowsDataItems": {
-    "accountNumber": "1234567890",
-    "offences": {
-      "offence": [
-        {
-          "dateImposed": "15 Jan 2026",
-          "offenceCode": "SIM0001",
-          "offenceTitle": "Simulated Offence",
-          "ticketNumber": "TKT0042",
-          "vehicleReg": "AB12CDE",
-          "timeOfOffence": "14:00",
-          "placeOfOffence": "High Street",
-          "impositions": {
-            "imposition": [
-              {
-                "amountImposed": 1250.00,
-                "amountPaid": 375.00,
-                "impositionBalance": 875.50
-              }
-            ]
-          },
-          "offenceTotal": 1250.00
-        }
-      ],
-      "accountTotal": 875.50,
-      "accountPaid": 375.00
+  "caseUrn" : "E012345678",
+  "timestamp" : "2026-11-19T11:45:23Z",
+  "correlationId" : "4634a2b1-0000-4000-8000-000000000001",
+  "nowsDataItems" : {
+    "offences" : {
+      "offence" : [ {
+        "dateImposed" : "15 Jan 2026",
+        "caseNumber" : "SIMCASE0001",
+        "offenceCode" : "SIM0001",
+        "offenceTitle" : "Simulated Offence",
+        "cymraeg_offenceTitle" : "Trosedd Efelychiedig",
+        "ticketNumber" : "TKT0042",
+        "centralTicketOfficeName" : "Simulated Central Ticket Office",
+        "vehicleReg" : "AB12CDE",
+        "timeOfOffence" : "14:00",
+        "placeOfOffence" : "High Street",
+        "noticeToOwnerNoticeToHirer" : "2026-02-01 09:15",
+        "dateIssued" : "01 Feb 2026",
+        "licenceNo" : "SIMUL801015AB9CD",
+        "impositions" : {
+          "imposition" : [ {
+            "impositionCode" : "FO",
+            "impositionType" : "Fine",
+            "impositionText" : "Fine",
+            "cymraeg_impositionText" : "Dirwy",
+            "amountImposed" : 1250.0,
+            "amountPaid" : 375.0,
+            "impositionBalance" : 875.5,
+            "creditor" : {
+              "creditorName" : "Simulated Creditor",
+              "creditorAddress" : {
+                "creditorAddressLine1" : "3 Creditor Road",
+                "creditorAddressLine2" : "Simtown",
+                "creditorAddressLine3" : "Simshire",
+                "creditorAddressLine4" : "ZZ99 9ZX"
+              },
+              "creditorSortCode" : 112233,
+              "creditorBankAccountNumber" : 12345678,
+              "creditorBankAccountReference" : "SIMREF0001"
+            }
+          } ]
+        },
+        "offenceTotal" : 1250.0
+      } ],
+      "accountTotal" : 875.5,
+      "accountPaid" : 375.0
     },
-    "terms": {
-      "english_due": "31 May 2026",
-      "english_firstDate": "31 May 2026"
+    "terms" : {
+      "english_due" : "31 May 2026",
+      "english_instalment" : "£20.00",
+      "english_lumpsum" : "£0.00",
+      "english_instalmentPaymentPeriod" : "Monthly",
+      "english_firstDate" : "31 May 2026",
+      "cymraeg_due" : "31 May 2026",
+      "cymraeg_instalment" : "£20.00",
+      "cymraeg_lumpsum" : "£0.00",
+      "cymraeg_instalmentPaymentPeriod" : "Monthly",
+      "cymraeg_firstDate" : "31 May 2026"
     },
-    "accountBalance": 1250.00,
-    "accountWarrantNumber": "012/26/00123",
-    "warrantContactDetails": {
-      "warrantContactDetailsLine1": "Process Server Ltd"
+    "accountBalance" : 1250.0,
+    "accountWarrantNumber" : "012/26/00123",
+    "warrantContactDetails" : {
+      "warrantContactDetailsLine1" : "Simulated Enforcement Agent",
+      "warrantContactDetailsLine2" : "4 Enforcement Way",
+      "warrantContactDetailsLine3" : "Simtown",
+      "warrantContactDetailsLine4" : "ZZ99 9ZW",
+      "warrantContactDetailsLine5" : "01632960003"
     },
-    "accountDateImposed": "15 Jan 2026"
+    "accountNumber" : "1234567890",
+    "accountDateImposed" : "15 Jan 2026"
   }
 }

@@ -106,8 +106,9 @@ public record HearingResultedEvent(Hearing hearing, Boolean isReshare, Instant s
 
     /**
      * {@code judicialResultTypeId} is the reference-data result definition id used to look up the shortCode (R4).
-     * {@code isAdjournmentResult} and {@code nextHearing} (kept only to know whether it is present) mark an adjournment:
-     * an adjourned offence is not sent to GOB (feature 002 FR-018, research R19).
+     * {@code isAdjournmentResult} and {@code nextHearing} mark an adjournment: an adjourned offence is not sent to GOB
+     * (feature 002 FR-018, research R19), unless the next hearing belongs to an enforcement next-hearing result (CIMD-4668),
+     * whose {@code nextHearing} fills GOB's {@code enforcement.nextHearing*} fields.
      */
     /**
      * {@code resultLabel} (feature 005, research.md R7a) is additive: sourced from the wire's per-result
@@ -117,11 +118,24 @@ public record HearingResultedEvent(Hearing hearing, Boolean isReshare, Instant s
     @JsonIgnoreProperties(ignoreUnknown = true)
     public record JudicialResult(UUID judicialResultId, UUID judicialResultTypeId, String label, LocalDate orderedDate,
                                  List<JudicialResultPrompt> judicialResultPrompts, Boolean isAdjournmentResult,
-                                 Object nextHearing, @JsonProperty("resultText") String resultLabel) {
+                                 NextHearing nextHearing, @JsonProperty("resultText") String resultLabel) {
 
         public boolean hasAdjournmentMarker() {
             return Boolean.TRUE.equals(isAdjournmentResult) || nextHearing != null;
         }
+    }
+
+    /**
+     * The hearing a result adjourns to (core {@code nextHearing.json}; CIMD-4668). On a SUMM share it sits on the SUMM result
+     * itself: {@code listedStartDateTime} (UTC), and the court centre's own OU code ({@code code}, e.g. {@code B01LY00}) and
+     * the courtroom's ({@code courtHearingLocation}, e.g. {@code B01LY01}).
+     */
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public record NextHearing(Instant listedStartDateTime, NextHearingCourtCentre courtCentre, String adjournmentReason) {
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public record NextHearingCourtCentre(String code, String courtHearingLocation) {
     }
 
     @JsonIgnoreProperties(ignoreUnknown = true)

@@ -7,7 +7,8 @@ import com.fasterxml.jackson.annotation.JsonInclude;
 /**
  * Schema component {@code Imposition} in libra-gateway-hearing-events-v0.6.0.yml.
  *
- * <p>{@code creditor} is deliberately omitted: no CIMD-4372 field label maps into it.
+ * <p>{@code creditor} was left out while no field label mapped into it; since CIMD-4689 the simulator returns every
+ * property of a requested entity, so it is here too.
  */
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public record Imposition(
@@ -17,5 +18,6 @@ public record Imposition(
         String cymraeg_impositionText,
         BigDecimal amountImposed,
         BigDecimal amountPaid,
-        BigDecimal impositionBalance) {
+        BigDecimal impositionBalance,
+        Creditor creditor) {
 }

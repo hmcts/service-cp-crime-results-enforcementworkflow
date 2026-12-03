@@ -52,9 +52,12 @@ class CatalogueLoaderTest {
 
     @Test
     void flags_labels_that_have_no_property_in_the_contract() {
+        // CCT-1222 table (2026-12-03): start and end time of offence are the offence's timeOfOffence now, and the
+        // process server, the clamping contractor and the periodic orders' arrears are not GOB data
         final List<String> unmapped =
-                List.of("Date of Offence", "Start time of offence", "End time of offence",
-                        "Reserve Terms", "Reason for decision", "[Directions]");
+                List.of("Date of Offence", "Reserve Terms", "Reason for decision", "[Directions]",
+                        "Process Server Name", "Clamping Contractor name", "Contractor's Name", "Contractor's Address",
+                        "Periodic Orders - Arrears");
         for (final String label : unmapped) {
             assertThat(catalogue.fieldPath(label).unmapped())
                     .as("label %s must be marked unmapped", label).isTrue();
@@ -70,25 +73,32 @@ class CatalogueLoaderTest {
                 .isInstanceOf(UnsupportedOperationException.class);
     }
 
-    // Finding I3: field-paths.yaml has two rows that deliberately target the same schema path
-    // (warrantContactDetails.warrantContactDetailsLine1) — see the comment above them in that
-    // file. Map.copyOf(...) (the previous implementation) returns a map whose iteration order is
-    // randomised per JVM, so which of the two a last-write-wins consumer sees last would flip
-    // between restarts. CatalogueLoader now wraps the already file-ordered LinkedHashMap instead,
-    // so fieldPaths() iterates in file order deterministically, every time — pinned here so a
-    // regression back to Map.copyOf(), or a reordering of the two rows in field-paths.yaml, is
-    // caught rather than silently reintroducing non-determinism.
+    // Finding I3: field-paths.yaml has rows that deliberately target the same schema path. Map.copyOf(...) (the previous
+    // implementation) returns a map whose iteration order is randomised per JVM, so which of them a last-write-wins
+    // consumer sees last would flip between restarts. CatalogueLoader now wraps the already file-ordered LinkedHashMap
+    // instead, so fieldPaths() iterates in file order deterministically, every time. Since 2026-12-03 the pair is "Date
+    // Imposed" (the offence's, CCT-1222 table) and the baseline row "Offence Date Imposed" (the warrant contact pair it
+    // replaced is no longer emitted); pinned here so a regression back to Map.copyOf(), or a reordering of the two rows
+    // in field-paths.yaml, is caught rather than silently reintroducing non-determinism.
     @Test
     void preserves_catalogue_file_order_deterministically_for_a_path_written_by_two_labels() {
-        final List<String> labelsTargetingLine1 = catalogue.fieldPaths().values().stream()
+        final List<String> labelsTargetingDateImposed = catalogue.fieldPaths().values().stream()
                 .filter(fieldPath -> !fieldPath.unmapped())
-                .filter(fieldPath -> "warrantContactDetails.warrantContactDetailsLine1".equals(fieldPath.path()))
+                .filter(fieldPath -> "offences.offence[0].dateImposed".equals(fieldPath.path()))
                 .map(FieldPath::label)
                 .toList();
 
-        assertThat(labelsTargetingLine1)
-                .as("file order must be preserved, with \"Clamping Contractor name\" placed last "
-                        + "(deliberately, per the comment in field-paths.yaml)")
-                .containsExactly("Process Server Name", "Clamping Contractor name");
+        assertThat(labelsTargetingDateImposed)
+                .as("file order must be preserved, with the baseline row \"Offence Date Imposed\" placed last")
+                .containsExactly("Date Imposed", "Offence Date Imposed");
+    }
+
+    // CCT-1222 table (2026-12-03): Date Imposed is the offence's; start and end time are the offence's single time
+    @Test
+    void cct_1222_table_labels_should_target_the_agreed_paths() {
+        assertThat(catalogue.fieldPath("Start time of offence").path()).isEqualTo("offences.offence[0].timeOfOffence");
+        assertThat(catalogue.fieldPath("End time of offence").path()).isEqualTo("offences.offence[0].timeOfOffence");
+        assertThat(catalogue.fieldPath("Date Imposed").path()).isEqualTo("offences.offence[0].dateImposed");
+        assertThat(catalogue.fieldPath("Account Date Imposed").path()).isEqualTo("accountDateImposed");
     }
 }

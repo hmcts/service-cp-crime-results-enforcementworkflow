@@ -247,7 +247,7 @@ class HearingResultedRequestMapperTest {
         final HearingResultedEvent event = Fixtures.event("hearing-resulted-enforcement.json");
 
         final MappingResult result = new HearingResultedRequestMapper(new PaymentTermsMapper(properties, new PaymentValueParser(properties)),
-                noCourtroomMapping())
+                noCourtroomMapping(), new NextHearingMapper())
                 .map(event, select(event), codes, Optional.empty());
 
         assertThat(result).isInstanceOfSatisfying(MappingResult.Mapped.class, m -> {
@@ -281,7 +281,8 @@ class HearingResultedRequestMapperTest {
         final HearingResultedEvent event = Fixtures.event("hearing-resulted-enforcement.json");
 
         final MappingResult result = new HearingResultedRequestMapper(new PaymentTermsMapper(properties, new PaymentValueParser(properties)),
-                new CourtHearingLocationResolver(referenceData)).map(event, select(event), SC_AND_WC, Optional.empty());
+                new CourtHearingLocationResolver(referenceData), new NextHearingMapper()).map(event, select(event), SC_AND_WC,
+                Optional.empty());
 
         assertThat(result).isInstanceOfSatisfying(MappingResult.Mapped.class,
                 m -> assertThat(m.request().getCourtHearingLocation()).isEqualTo("B01LY01"));
@@ -295,7 +296,8 @@ class HearingResultedRequestMapperTest {
         final HearingResultedEvent event = new HearingResultedEvent(base.hearing(), false, base.sharedTime(), null);
 
         new HearingResultedRequestMapper(new PaymentTermsMapper(properties, new PaymentValueParser(properties)),
-                new CourtHearingLocationResolver(referenceData)).map(event, select(event), SC_AND_WC, Optional.empty());
+                new CourtHearingLocationResolver(referenceData), new NextHearingMapper()).map(event, select(event), SC_AND_WC,
+                Optional.empty());
 
         verifyNoInteractions(referenceData);
     }
@@ -349,7 +351,7 @@ class HearingResultedRequestMapperTest {
     private static HearingResultedRequestMapper mapper() {
         final PaymentTermsProperties properties = new PaymentTermsProperties();
         return new HearingResultedRequestMapper(new PaymentTermsMapper(properties, new PaymentValueParser(properties)),
-                noCourtroomMapping());
+                noCourtroomMapping(), new NextHearingMapper());
     }
 
     /** Reference data with no courtroom mapping: courtHearingLocation is the court centre's own code. */

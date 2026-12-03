@@ -37,7 +37,10 @@ Feature 002 (**CCT-1222 / CIMD-4462**, enforcement NOWS; spec, plan and tasks in
    offence's final result (and each result not attached to an offence) is sent to GOB at most once
    (`OffenceResultFilter`, table `gob_sent_offence`). A later hearing day of the same hearing sends only its
    newly resulted offences; an adjourned offence is not sent until its final result (adjournment codes in
-   `cp.hearing-result.adjournment-result-codes`, default `NEXH,ADJNN`). A share with nothing new is not sent.
+   `cp.hearing-result.adjournment-result-codes`, default `NEXH,ADJNN,NHMC,NHCCS`). Exception (CIMD-4668): an enforcement
+   next-hearing result (`cp.hearing-result.next-hearing-result-codes`, default `AEC,BWTD,SUMM,CWN`) is sent on the share
+   that orders it, with `enforcement.nextHearingDate` and `nextHearingCourtCode`, and the offence's final result is still
+   sent later. A share with nothing new is not sent.
 8. **Hand over** GOB's data to `cpp-context-hearing-nows`: a share with nothing new reuses the most recent GOB data
    for the case and defendant (`GobDataReuseHandover`); a failure is never a reason to send to GOB again. Feature 003
    replaces the REST hand-over by a public event (below).
@@ -91,7 +94,8 @@ Contract consumed: [`api-cp-crime-results-enforcementgateway`](https://github.co
 | `CP_RESULTSCACHE_USERNAME` / `AZURE_CLIENT_ID` | empty / empty | Entra ID login for the cache: the managed identity's object id, and its client id (empty uses the default credential chain). No access key |
 | `CP_MESSAGING_PUBLIC_EVENT_TOPIC` | `public.event` | topic for the GOB data event; locally `jms.topic.public.event`. The event names no user (`_metadata.context.user`): hearing-nows uses its own context system user. Released together with hearing-nows and the Function App; no feature flags (research R25) |
 | `DATASOURCE_MAX_POOL` / `DATASOURCE_CONNECTION_TIMEOUT_MS` / `JOB_EXECUTOR_POLL_INTERVAL` | `12` / `5000` / `5000` | a running task holds two connections: pool ≥ 2 × executor threads (4) + headroom (research OP-15); a pod claims at most 4 jobs at a time (OP-14) |
-| `ADJOURNMENT_RESULT_CODES` | `NEXH,ADJNN` | CP shortCodes that mark an offence as adjourned (not sent to GOB in that share; OQ-13) |
+| `ADJOURNMENT_RESULT_CODES` | `NEXH,ADJNN,NHMC,NHCCS` | CP shortCodes that mark an offence as adjourned (not sent to GOB in that share; OQ-13) |
+| `NEXT_HEARING_RESULT_CODES` | `AEC,BWTD,SUMM,CWN` | enforcement results sent with their next hearing on the share that orders them, not held back as adjournments (CIMD-4668) |
 | `SPRING_PROFILES_ACTIVE` | none | `docker` adds the diagnostic `public.event` logger (`PublicEventLoggingListener`); publishing the GOB data event does not depend on it |
 | `STALE_SENDING_THRESHOLD` / `STALE_SENDING_SWEEP_INTERVAL` | `PT5M` / `PT1M` | when an interrupted submission is marked failed |
 

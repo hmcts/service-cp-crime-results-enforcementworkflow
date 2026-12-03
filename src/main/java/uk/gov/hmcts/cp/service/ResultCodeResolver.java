@@ -63,7 +63,7 @@ public class ResultCodeResolver {
             }
             resolved.add(new ResolvedResult(offenceResult.offenceId(), result.judicialResultId(), result.judicialResultTypeId(),
                     shortCode.orElse(null), gobCode, result.hasAdjournmentMarker(), result.orderedDate(),
-                    result.judicialResultPrompts()));
+                    result.judicialResultPrompts(), result.nextHearing()));
         }
         return ResolvedCodes.fromResults(resolved, new ArrayList<>(dropped));
     }

@@ -6,6 +6,7 @@ import uk.gov.hmcts.cp.client.ReferenceDataClient;
 import uk.gov.hmcts.cp.config.HearingResultProperties;
 import uk.gov.hmcts.cp.event.HearingResultedEvent;
 
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
@@ -202,11 +203,13 @@ class ResultCodeResolverTest {
         verifyNoInteractions(referenceData);
     }
 
-    // feature 002 T045: each result keeps its offence (or none), ids, codes and adjournment marker
+    // feature 002 T045: each result keeps its offence (or none), ids, codes and adjournment marker; CIMD-4668: and its next hearing
     @Test
-    void each_result_should_keep_its_offence_ids_codes_and_adjournment_marker() {
+    void each_result_should_keep_its_offence_ids_codes_adjournment_marker_and_next_hearing() {
+        final HearingResultedEvent.NextHearing nextHearing = new HearingResultedEvent.NextHearing(Instant.parse("2026-05-10T09:00:00Z"),
+                new HearingResultedEvent.NextHearingCourtCentre("B01LY00", "B01LY01"), null);
         final HearingResultedEvent.JudicialResult adjournment = new HearingResultedEvent.JudicialResult(UUID.randomUUID(), PGPAY_TYPE,
-                "next hearing", LocalDate.parse("2026-05-03"), List.of(), null, Map.of("listedStartDateTime", "x"), null);
+                "next hearing", LocalDate.parse("2026-05-03"), List.of(), null, nextHearing, null);
         final HearingResultedEvent.JudicialResult offenceResult = result(SC_TYPE);
         final HearingResultedEvent.JudicialResult caseResult = result(WC_TYPE);
         final HearingResultedEvent event = withResults(List.of(offenceResult, adjournment), List.of(caseResult), List.of());
@@ -217,7 +220,8 @@ class ResultCodeResolverTest {
         assertThat(results).containsExactly(
                 new ResolvedResult(offenceId, offenceResult.judicialResultId(), SC_TYPE, "SC", "SC", false,
                         LocalDate.parse("2026-05-03")),
-                new ResolvedResult(offenceId, adjournment.judicialResultId(), PGPAY_TYPE, "PGPAY", "PGPAY", true, LocalDate.parse("2026-05-03")),
+                new ResolvedResult(offenceId, adjournment.judicialResultId(), PGPAY_TYPE, "PGPAY", "PGPAY", true, LocalDate.parse("2026-05-03"),
+                        List.of(), nextHearing),
                 new ResolvedResult(null, caseResult.judicialResultId(), WC_TYPE, "WC", "DW", false, LocalDate.parse("2026-05-03")));
     }
 
@@ -228,6 +232,9 @@ class ResultCodeResolverTest {
                 List.of(new HearingResultedEvent.JudicialResultPrompt("test-ref", "amount", "487.13")));
 
         assertThat(result.toString()).contains("prompts=1").doesNotContain("487.13", "test-ref");
+        assertThat(result.withNextHearing(new HearingResultedEvent.NextHearing(Instant.parse("2031-02-14T10:00:00Z"),
+                new HearingResultedEvent.NextHearingCourtCentre("B01LY00", "B01LY01"), null)).toString())
+                .contains("nextHearing=true").doesNotContain("2031", "B01LY0");
     }
 
     // feature 004 T005: each result carries its prompts (CIMD-4251), empty when the event has none

@@ -91,50 +91,41 @@ class NowsDataItemsAssemblerTest {
                 .isNotEmpty();
     }
 
+    // CIMD-4689 (QA): every property of a requested entity is returned, mandatory and optional, whichever code is
+    // posted. This replaces the per-code union test: since every catalogue row is baseline, a code's field list no longer
+    // decides which properties appear, only which entities CP requests do.
     @Test
-    void unions_required_fields_across_several_posted_codes() {
-        // Task 8, ruling 2: this test previously used ABDC (Balance Outstanding -> accountTotal)
-        // + CW (Amount Paid or Cancelled -> accountPaid), asserting both are non-null. But
-        // accountTotal/accountPaid are BOTH schema-required on Offences, and Task 8's assembler
-        // fix (ruling 1) merges baseline-flagged defaults into a partially-populated entity to
-        // satisfy exactly that kind of schema-required gap. Once that fix landed, ABDC alone would
-        // already leave neither sub-field null — the test would still pass, but prove nothing about
-        // whether the union across codes actually happened.
-        //
-        // Rewritten onto a pair of NON-required fields the baseline merge deliberately never
-        // fills: SUMM supplies "Imposition type" (offence[0].impositions.imposition[0]
-        // .impositionType) and does NOT supply "Place of offence"; S136 supplies "Place of
-        // offence" (offence[0].placeOfOffence) and does NOT supply "Imposition type". Neither
-        // field is schema-required, so a negative control demonstrates this is falsifiable: SUMM
-        // alone must leave placeOfOffence null, S136 alone must leave impositionType null, and
-        // only posting both together must leave neither null.
-        final NowsDataItems summOnly = assembler.assemble(
-                "E999999999", List.of("SUMM"), List.of("Account Offences and Penalties"));
-        final NowsDataItems s136Only = assembler.assemble(
-                "E999999999", List.of("S136"), List.of("Account Offences and Penalties"));
-        final NowsDataItems both = assembler.assemble(
-                "E999999999", List.of("SUMM", "S136"), List.of("Account Offences and Penalties"));
+    void dw_should_return_every_imposition_property() {
+        final NowsDataItems items = assembler.assemble("E999999999", List.of("ACNOTE", "DW"),
+                List.of("Account Offences and Penalties"));
 
-        assertThat(summOnly.offences().offence().get(0).impositions().imposition().get(0).impositionType())
-                .as("negative control: SUMM alone supplies Imposition type")
-                .isNotNull();
-        assertThat(summOnly.offences().offence().get(0).placeOfOffence())
-                .as("negative control: SUMM alone must NOT supply Place of offence")
-                .isNull();
+        final Map<?, ?> imposition = new ObjectMapper().convertValue(
+                items.offences().offence().get(0).impositions().imposition().get(0), Map.class);
+        assertThat(keys(imposition)).containsExactlyInAnyOrder("impositionCode", "impositionType", "impositionText",
+                "cymraeg_impositionText", "amountImposed", "amountPaid", "impositionBalance", "creditor");
+        assertThat(keys(imposition.get("creditor"))).containsExactlyInAnyOrder("creditorName", "creditorAddress",
+                "creditorSortCode", "creditorBankAccountNumber", "creditorBankAccountReference");
+    }
 
-        assertThat(s136Only.offences().offence().get(0).placeOfOffence())
-                .as("negative control: S136 alone supplies Place of offence")
-                .isNotNull();
-        assertThat(s136Only.offences().offence().get(0).impositions().imposition().get(0).impositionType())
-                .as("negative control: S136 alone must NOT supply Imposition type")
-                .isNull();
+    @Test
+    void every_requested_entity_should_carry_every_property_whichever_code_is_posted() {
+        final List<String> allNames = List.of("Defendant Account", "Account History", "Account Offences and Penalties",
+                "Account Terms to Pay", "Account Balance", "Account Warrant Number", "Warrant Contact Details",
+                "Account Bail Amount", "CT Account Bank Details", "Days Before Release of Warrant", "Account Number",
+                "Account Date Imposed");
+        final ObjectMapper mapper = new ObjectMapper();
 
-        assertThat(both.offences().offence().get(0).impositions().imposition().get(0).impositionType())
-                .as("union: both codes together supply Imposition type")
-                .isNotNull();
-        assertThat(both.offences().offence().get(0).placeOfOffence())
-                .as("union: both codes together supply Place of offence")
-                .isNotNull();
+        // FSN lists only "Account No." and "Total Balance"; NOENF lists nothing
+        for (final String code : List.of("FSN", "NOENF")) {
+            final Map<?, ?> items = mapper.convertValue(assembler.assemble("E999999999", List.of(code), allNames), Map.class);
+            assertThat(keys(items)).as(code).containsExactlyInAnyOrder("defendant", "paymentHistory", "transactionHistory", "offences",
+                    "terms", "accountBalance", "accountWarrantNumber", "warrantContactDetails", "accountBailAmount",
+                    "ctBankDetails", "daysBeforeReleaseWarrant", "accountNumber", "accountDateImposed");
+            assertThat((Map<?, ?>) items.get("defendant")).as(code).hasSize(20);
+            assertThat((Map<?, ?>) items.get("terms")).as(code).hasSize(10);
+            assertThat((Map<?, ?>) items.get("warrantContactDetails")).as(code).hasSize(5);
+            assertThat(((Map<?, ?>) ((List<?>) ((Map<?, ?>) items.get("offences")).get("offence")).get(0))).as(code).hasSize(15);
+        }
     }
 
     // Finding M8: this test posted FSN + REM, which have IDENTICAL field lists ("Account No.",
@@ -232,5 +223,9 @@ class NowsDataItemsAssemblerTest {
 
         assertThat(items.accountNumber()).isEqualTo("ACC9001");
         assertThat(items.accountBalance()).isEqualByComparingTo("340.00");
+    }
+
+    private static List<Object> keys(final Object map) {
+        return List.copyOf(((Map<?, ?>) map).keySet());
     }
 }
