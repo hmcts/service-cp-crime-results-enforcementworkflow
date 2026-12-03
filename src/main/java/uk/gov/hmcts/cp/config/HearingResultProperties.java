@@ -31,8 +31,18 @@ public class HearingResultProperties {
     /**
      * CP shortCodes that mark an adjournment (feature 002 research R19, OQ-13): an offence with such a result, or with a
      * next hearing, ordered on the share's hearing day is adjourned and not sent to GOB; only its final result is sent.
+     * NHMC and NHCCS (next hearing in the magistrates' / Crown Court) are the next hearing children of SUMM, AEC and CWN
+     * (CIMD-4668): they carry no adjournment marker of their own, and are never sent.
      */
-    private List<String> adjournmentResultCodes = new ArrayList<>(List.of("NEXH", "ADJNN"));
+    private List<String> adjournmentResultCodes = new ArrayList<>(List.of("NEXH", "ADJNN", "NHMC", "NHCCS"));
+
+    /**
+     * CP shortCodes of the enforcement results GOB takes with the next hearing (CIMD-4668, CIMD-4252: AEC, BWTD, SUMM, CWN).
+     * They are sent on the share that orders them, with {@code enforcement.nextHearingDate} and
+     * {@code nextHearingCourtCode}, although they carry a next hearing; their next hearing child results (NEXH, NHMC, NHCCS)
+     * are not. The offence is not recorded as sent, so its final result is sent later.
+     */
+    private List<String> nextHearingResultCodes = new ArrayList<>(List.of("AEC", "BWTD", "SUMM", "CWN"));
 
     /** A SENDING row older than this is stale and is marked FAILED (INTERRUPTED), never resent (research.md R19). */
     private Duration staleSendingThreshold = Duration.ofMinutes(5);

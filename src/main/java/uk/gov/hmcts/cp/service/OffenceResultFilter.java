@@ -4,6 +4,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import uk.gov.hmcts.cp.config.HearingResultProperties;
 import uk.gov.hmcts.cp.entity.GobSentOffenceEntity;
+import uk.gov.hmcts.cp.event.HearingResultedEvent.NextHearing;
 import uk.gov.hmcts.cp.repository.GobSentOffenceRepository;
 
 import java.time.LocalDate;
@@ -29,6 +30,12 @@ import java.util.stream.Collectors;
  *   <li>adjournment results themselves, which are never sent;</li>
  *   <li>a result not attached to an offence that was already sent (by {@code judicialResultId}).</li>
  * </ul>
+ * CIMD-4668 (CIMD-4252): an enforcement next-hearing result ({@code cp.hearing-result.next-hearing-result-codes}: AEC, BWTD,
+ * SUMM, CWN) is GOB's own result, which GOB takes with the next hearing. On the share that orders it, its offence is not
+ * held back although it carries a next hearing: the result is sent with the offence's next hearing (its own, or that of
+ * the offence's next hearing child result), its child results (NEXH, NHMC, NHCCS) are not, and the offence is not recorded
+ * as sent by it, so the offence's final result is still sent later. On a later share it counts as an adjournment, so it is
+ * never sent twice.
  * The items with at least one GOB code left to send are returned, to be recorded with the submission.
  */
 @Component
@@ -54,13 +61,18 @@ public class OffenceResultFilter {
             if (sentOffences.contains(offence.getKey())) {
                 continue;
             }
-            if (stillAdjourned(offence.getValue(), hearingDay)) {
+            final List<ResolvedResult> results = offence.getValue();
+            if (!nextHearingShare(results, hearingDay) && stillAdjourned(results, hearingDay)) {
                 adjourned++;
                 continue;
             }
-            final List<ResolvedResult> sendable = offence.getValue().stream().filter(r -> !isAdjournment(r)).toList();
+            final NextHearing nextHearing = offenceNextHearing(results, hearingDay);
+            final List<ResolvedResult> sendable = results.stream().filter(r -> !isAdjournment(r, hearingDay))
+                    .map(r -> isNextHearingResult(r) && r.nextHearing() == null && nextHearing != null ? r.withNextHearing(nextHearing) : r)
+                    .toList();
             toSend.addAll(sendable);
-            if (sendable.stream().anyMatch(r -> r.gobCode() != null)) {
+            // CIMD-4668: an enforcement next-hearing result alone does not record the offence, so its final result is sent later
+            if (sendable.stream().anyMatch(r -> r.gobCode() != null && !isNextHearingResult(r))) {
                 sentItems.add(SentItem.offence(offence.getKey()));
             }
         }
@@ -73,7 +85,7 @@ public class OffenceResultFilter {
         for (final ResolvedResult result : nonOffence) {
             if (result.judicialResultId() != null && sentResults.contains(result.judicialResultId())) {
                 resultsAlreadySent++;
-            } else if (!isAdjournment(result)) {
+            } else if (!isAdjournment(result, hearingDay)) {
                 toSend.add(result);
                 // a result without a judicialResultId cannot be tracked, so it is not recorded
                 if (result.gobCode() != null && result.judicialResultId() != null) {
@@ -85,14 +97,44 @@ public class OffenceResultFilter {
                 sentOffences.size(), adjourned, resultsAlreadySent);
     }
 
-    private boolean isAdjournment(final ResolvedResult result) {
-        return result.adjournmentMarker()
+    /**
+     * An adjournment is never sent. An enforcement next-hearing result is one only on a later share than the one ordering it
+     * (CIMD-4668), so it is sent once, on its own share.
+     */
+    private boolean isAdjournment(final ResolvedResult result, final LocalDate hearingDay) {
+        return isNextHearingResult(result) ? !orderedOn(result, hearingDay).equals(hearingDay)
+                : result.adjournmentMarker()
                 || result.cpShortCode() != null && properties.getAdjournmentResultCodes().contains(result.cpShortCode());
     }
 
+    private boolean isNextHearingResult(final ResolvedResult result) {
+        return result.cpShortCode() != null && properties.getNextHearingResultCodes().contains(result.cpShortCode());
+    }
+
+    /** CIMD-4668: an enforcement next-hearing result ordered on this share's hearing day is among the offence's latest results. */
+    private boolean nextHearingShare(final List<ResolvedResult> results, final LocalDate hearingDay) {
+        return latest(results, hearingDay).equals(hearingDay)
+                && results.stream().anyMatch(r -> isNextHearingResult(r) && orderedOn(r, hearingDay).equals(hearingDay));
+    }
+
+    /**
+     * CIMD-4668: the next hearing an enforcement next-hearing result of this share is sent with: its own (SUMM carries it), or
+     * else that of another of the offence's results ordered on the share's hearing day (its next hearing child result).
+     */
+    private NextHearing offenceNextHearing(final List<ResolvedResult> results, final LocalDate hearingDay) {
+        final List<ResolvedResult> ofTheShare = results.stream()
+                .filter(r -> r.nextHearing() != null && orderedOn(r, hearingDay).equals(hearingDay)).toList();
+        return ofTheShare.stream().filter(this::isNextHearingResult).findFirst().or(() -> ofTheShare.stream().findFirst())
+                .map(ResolvedResult::nextHearing).orElse(null);
+    }
+
     private boolean stillAdjourned(final List<ResolvedResult> results, final LocalDate hearingDay) {
-        final LocalDate latest = results.stream().map(r -> orderedOn(r, hearingDay)).max(LocalDate::compareTo).orElse(hearingDay);
-        return results.stream().anyMatch(r -> isAdjournment(r) && orderedOn(r, hearingDay).equals(latest));
+        final LocalDate latest = latest(results, hearingDay);
+        return results.stream().anyMatch(r -> isAdjournment(r, hearingDay) && orderedOn(r, hearingDay).equals(latest));
+    }
+
+    private static LocalDate latest(final List<ResolvedResult> results, final LocalDate hearingDay) {
+        return results.stream().map(r -> orderedOn(r, hearingDay)).max(LocalDate::compareTo).orElse(hearingDay);
     }
 
     private static LocalDate orderedOn(final ResolvedResult result, final LocalDate hearingDay) {

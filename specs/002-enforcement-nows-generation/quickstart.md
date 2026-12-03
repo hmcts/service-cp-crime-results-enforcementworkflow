@@ -21,7 +21,8 @@ export CPP_DOCKER_DIR=/path/to/cpp-developers-docker
 | W | `HEARING_NOWS_URL` (`cp.hearing-nows.base-url`) | `http://localhost:8080` | CP backend host serving `/hearingnows-command-api/...` |
 | W | `HEARING_NOWS_CJSCPPUID` | placeholder UUID | System user in "System Users" (OQ-5) |
 | W | `cp.hearing-nows.connect-timeout-ms` / `read-timeout-ms` | `5000` / `10000` | Hand-over timeouts (R9) |
-| W | `ADJOURNMENT_RESULT_CODES` (`cp.hearing-result.adjournment-result-codes`) | `NEXH,ADJNN` | ShortCodes marking an adjourned offence (R19, OQ-13) |
+| W | `ADJOURNMENT_RESULT_CODES` (`cp.hearing-result.adjournment-result-codes`) | `NEXH,ADJNN,NHMC,NHCCS` | ShortCodes marking an adjourned offence (R19, OQ-13) |
+| W | `NEXT_HEARING_RESULT_CODES` (`cp.hearing-result.next-hearing-result-codes`) | `AEC,BWTD,SUMM,CWN` | Enforcement results sent with their next hearing, not held back (R19, CIMD-4668) |
 | H (JNDI) | `hearingnows.enforcement.prosecution.authority.code` | `GAPGD00` | Enforcement prosecuting authority |
 | H (JNDI) | `hearingnows.enforcement.nows.max.wait` | `PT24H` | How long a NOW waits for GOB data |
 | H (JNDI) | `hearingnows.enforcement.nows.data.retention` | `PT24H` | How long unclaimed GOB data is kept |

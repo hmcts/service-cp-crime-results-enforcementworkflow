@@ -1,0 +1,30 @@
+{
+  "description": "2026-12-03 (tech lead, BA): Date Imposed comes from the offence, so REGF (NOW FREGNR) asks GOB for Account Offences and Penalties as well",
+  "event": "events/hearing-resulted-enforcement-regf.json",
+  "referenceData": {
+    "aaaaaaa4-4444-4444-4444-444444444444": "REGF"
+  },
+  "gateway": {
+    "status": 200,
+    "body": {
+      "caseUrn": "E012345678",
+      "timestamp": "2026-05-03T14:30:00Z",
+      "correlationId": "9f3d2e42-8d30-4d16-9dd6-6d4e26889d5c",
+      "nowsDataItems": {
+        "accountBalance": 125.5
+      }
+    }
+  },
+  "expected": {
+    "gatewayPosts": 1,
+    "status": "SUCCEEDED",
+    "httpStatus": 200,
+    "published": {
+      "events": 1,
+      "gobDataReused": false
+    },
+    "notificationStatuses": [
+      "PUBLISHED"
+    ]
+  }
+}

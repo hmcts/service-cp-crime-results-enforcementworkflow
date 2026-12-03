@@ -129,24 +129,30 @@ cp:
     # is `accountNumber`); the warrant rows request it too. ABDC corrected to the account number and balance only
     # (accountBalance is both Total Balance and Balance Outstanding). LATG / LATR are descoped (no rows).
     # Still open with the BA: the codes not in the table.
+    # 2026-12-03 (developer, from the CCT-1222 Confluence "Data required from GOB" table and its new GOB API enum column):
+    # every item that table needs is added (BPOC and FIDIP rows are new); nothing is removed, except Account Date Imposed:
+    # Date Imposed comes from the offence (tech lead, BA), so every code that needs it requests Account Offences and
+    # Penalties. "Defendant Account" here is GOB's `defendant` entity (vehicle make, account notes, imposing court,
+    # parent/guardian), not the account number.
     nows-data-items-by-short-code:
       ABDC: [Account Number, Account Balance]
-      ACF: [Account Number, Account Offences and Penalties, Account Terms to Pay]
+      ACF: [Account Number, Account Offences and Penalties, Account Terms to Pay, Account Balance]
       AEC: [Account Number, Account Balance]
-      AEO: [Account Number, Account Balance, Account Terms to Pay, CT Account Bank Details]
+      AEO: [Account Number, Account Balance, Account Terms to Pay, CT Account Bank Details, Account History]
       AEOC: [Account Number, Account Balance, Account Terms to Pay]
       BWTD: [Account Number, Account Warrant Number, Warrant Contact Details, Days Before Release of Warrant,
-             Account Balance, Account Bail Amount]
+             Account Balance, Account Bail Amount, Account Offences and Penalties]
       BWTU: [Account Number, Account Warrant Number, Warrant Contact Details, Days Before Release of Warrant,
-             Account Balance, Account Bail Amount, Account Offences and Penalties, Account Date Imposed,
-             Account Terms to Pay]
-      CLAMPO: [Account Number, Account Warrant Number, Warrant Contact Details, Account Balance, Account Terms to Pay]
-      CLAMPS: [Account Number, Account Warrant Number, Warrant Contact Details, Account Balance]
+             Account Balance, Account Bail Amount, Account Offences and Penalties, Account Terms to Pay,
+             Defendant Account]
+      CLAMPO: [Account Number, Account Warrant Number, Warrant Contact Details, Account Balance, Account Terms to Pay,
+               Defendant Account, Account Offences and Penalties]
+      CLAMPS: [Account Number, Account Warrant Number, Warrant Contact Details, Account Balance, Defendant Account,
+               Account Offences and Penalties]
       COLLO: [Account Number, Account Balance, Account Offences and Penalties, Account Terms to Pay]
       CW: [Account Number, Account Warrant Number, Warrant Contact Details, Days Before Release of Warrant,
-           Account Balance, Account Bail Amount, Account Offences and Penalties, Account Date Imposed,
-           Account Terms to Pay]
-      CWN: [Account Number, Account Balance, Account Bail Amount]
+           Account Balance, Account Bail Amount, Account Offences and Penalties, Account Terms to Pay]
+      CWN: [Account Number, Account Balance, Account Bail Amount, Account Terms to Pay]
       FIDIC: [Account Number, Account Offences and Penalties]
       FIDICT: [Account Number, Account Offences and Penalties]
       FSN: [Account Number, Account Balance]
@@ -154,26 +160,29 @@ cp:
       # CIMD-4655: the MPSO NOW (CIMD-3065) shows an offences and penalties section, which the CIMD-4372 row left out
       MPSO: [Account Number, Account Balance, Account Offences and Penalties, Account Terms to Pay, Account History]
       NBWT: [Account Number, Account Warrant Number, Warrant Contact Details, Days Before Release of Warrant,
-             Account Balance, Account Bail Amount, Account Offences and Penalties, Account Date Imposed,
-             Account Terms to Pay]
-      PGPAY: [Account Number, Account Balance, Account Offences and Penalties, Account Date Imposed,
-              Account Terms to Pay]
-      PTNV: [Account Number, Account Balance, Account Offences and Penalties, Account Date Imposed,
-             Account Terms to Pay]
-      REGF: [Account Number, Account Balance, Account Date Imposed]
+             Account Balance, Account Bail Amount, Account Offences and Penalties, Account Terms to Pay,
+             Defendant Account]
+      PGPAY: [Account Number, Account Balance, Account Offences and Penalties, Account Terms to Pay, Defendant Account]
+      PTNV: [Account Number, Account Balance, Account Offences and Penalties, Account Terms to Pay]
+      REGF: [Account Number, Account Balance, Account Offences and Penalties, Defendant Account]
       REM: [Account Number, Account Balance]
       S136: [Account Number, Account Warrant Number, Warrant Contact Details, Account Balance, Account Bail Amount,
-             Account Offences and Penalties, Account Date Imposed]
-      SC: [Account Number, Account Balance, Account Offences and Penalties, Account Date Imposed, Account Terms to Pay]
-      SUMM: [Account Number, Account Balance, Account Offences and Penalties, Account Date Imposed]
+             Account Offences and Penalties]
+      SC: [Account Number, Account Balance, Account Offences and Penalties, Account Terms to Pay]
+      SUMM: [Account Number, Account Balance, Account Offences and Penalties]
       TFOUT: [Account Balance]
       TFOOUT: [Account Balance]
       WC: [Account Number, Account Warrant Number, Warrant Contact Details, Account Balance,
-           Account Offences and Penalties, Account Date Imposed]
+           Account Offences and Penalties]
       DW: [Account Number, Account Warrant Number, Warrant Contact Details, Account Balance,
-           Account Offences and Penalties, Account Date Imposed]
+           Account Offences and Penalties]
+      BPOC: [Account Number, CT Account Bank Details]
+      FIDIP: [Account Number, Account Warrant Number, Account Balance, Account Offences and Penalties]
     # feature 002 research R19 (OQ-13): shortCodes marking an adjournment; an offence adjourned in a share is not sent
-    adjournment-result-codes: ${ADJOURNMENT_RESULT_CODES:NEXH,ADJNN}
+    # CIMD-4668: NHMC/NHCCS are the next hearing children of SUMM, AEC and CWN (never sent)
+    adjournment-result-codes: ${ADJOURNMENT_RESULT_CODES:NEXH,ADJNN,NHMC,NHCCS}
+    # CIMD-4668 (CIMD-4252): enforcement results sent with their next hearing on the share that orders them, not held back
+    next-hearing-result-codes: ${NEXT_HEARING_RESULT_CODES:AEC,BWTD,SUMM,CWN}
     # research.md R19: stale SENDING -> FAILED (INTERRUPTED), never resent
     stale-sending-threshold: ${STALE_SENDING_THRESHOLD:PT5M}
     stale-sending-sweep-interval: ${STALE_SENDING_SWEEP_INTERVAL:PT1M}

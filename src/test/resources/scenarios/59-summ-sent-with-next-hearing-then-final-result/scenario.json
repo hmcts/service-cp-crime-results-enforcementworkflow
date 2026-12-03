@@ -1,0 +1,45 @@
+{
+  "description": "CIMD-4668 (CIMD-4252 AC3): SUMM carries the next hearing, so its offence is not held back: SUMM is sent with enforcement.nextHearingDate and the courtroom's OU code (no reason), its NHMC child is not sent; the offence is not recorded, so its final result (CW) is sent on day 2, without SUMM again",
+  "events": [
+    "events/hearing-resulted-day1-summ-with-next-hearing.json",
+    "events/hearing-resulted-day2-cw-after-summ.json"
+  ],
+  "referenceData": {
+    "aaaaaaa1-1111-1111-1111-111111111111": "SUMM",
+    "aaaaaaa2-2222-2222-2222-222222222222": "NHMC",
+    "aaaaaaa3-3333-3333-3333-333333333333": "CW"
+  },
+  "gateway": {
+    "status": 200,
+    "body": {
+      "caseUrn": "E012345678",
+      "timestamp": "2026-05-03T14:30:00Z",
+      "correlationId": "9f3d2e42-8d30-4d16-9dd6-6d4e26889d5c",
+      "nowsDataItems": {
+        "accountBalance": 125.5
+      }
+    }
+  },
+  "expected": {
+    "gatewayPosts": 2,
+    "resultCodesPerPost": [
+      [
+        "SUMM"
+      ],
+      [
+        "CW"
+      ]
+    ],
+    "statuses": [
+      "SUCCEEDED",
+      "SUCCEEDED"
+    ],
+    "published": {
+      "events": 2
+    },
+    "notificationStatuses": [
+      "PUBLISHED",
+      "PUBLISHED"
+    ]
+  }
+}

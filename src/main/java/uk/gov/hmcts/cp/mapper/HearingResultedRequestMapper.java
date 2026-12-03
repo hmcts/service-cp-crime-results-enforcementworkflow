@@ -27,6 +27,8 @@ import java.util.Optional;
  *   <li>{@code nowsDataRequest} is set only when at least one NOWS item is needed (R7).</li>
  *   <li>{@code paymentTerms} comes from {@link PaymentTermsMapper} (feature 004, CIMD-4251): sent only for a payment
  *       terms result, omitted with none (AC2), and the share is unsendable when the block cannot be built.</li>
+ *   <li>{@code enforcement.nextHearingDate} and {@code nextHearingCourtCode} come from {@link NextHearingMapper}
+ *       (CIMD-4668): sent with an enforcement next-hearing result (AEC, BWTD, SUMM, CWN).</li>
  * </ul>
  */
 @Component
@@ -43,6 +45,7 @@ public class HearingResultedRequestMapper {
 
     private final PaymentTermsMapper paymentTermsMapper;
     private final CourtHearingLocationResolver courtHearingLocationResolver;
+    private final NextHearingMapper nextHearingMapper;
 
     public MappingResult map(final HearingResultedEvent event, final SelectionResult.Selected selection,
                              final ResolvedCodes codes, final Optional<NowsDataRequest> nowsDataRequest) {
@@ -78,7 +81,7 @@ public class HearingResultedRequestMapper {
         return result;
     }
 
-    private static HearingResultedRequest build(final HearingResultedEvent event, final String caseUrn, final String courtHearingLocation,
+    private HearingResultedRequest build(final HearingResultedEvent event, final String caseUrn, final String courtHearingLocation,
                                                 final Defendant defendant, final ResolvedCodes codes,
                                                 final Optional<NowsDataRequest> nowsDataRequest) {
         final HearingResultedRequest request = new HearingResultedRequest()
@@ -86,7 +89,8 @@ public class HearingResultedRequestMapper {
                 .dateOfHearing(event.hearingDay())
                 .courtHearingLocation(courtHearingLocation)
                 .defendantDetails(defendantDetails(defendant))
-                .enforcement(new EnforcementDetails().prisonSentenceIndicator(EnforcementDetails.PrisonSentenceIndicatorEnum.N));
+                .enforcement(nextHearingMapper.apply(
+                        new EnforcementDetails().prisonSentenceIndicator(EnforcementDetails.PrisonSentenceIndicatorEnum.N), codes));
         codes.gobCodes().forEach(code -> request.addResultsItem(new HearingResult().resultCode(code)));
         nowsDataRequest.ifPresent(request::nowsDataRequest);
         return request;

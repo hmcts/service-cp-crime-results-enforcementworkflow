@@ -137,13 +137,21 @@ It means one, or both, of:
    `defaultFor()` unions only `baseline: true` rows for an object-typed entity that no posted code
    touched at all (see "the default-content floor" below); an entity with zero baseline rows
    would otherwise come back as `{}` in that case even though its schema has no `required` block
-   forcing it to. `Payment Terms` (`terms`) and `Clamping Contractor name`
-   (`warrantContactDetails`) are flagged for this reason alone — `Terms` and
+   forcing it to. `Payment Terms` (`terms`) and `Warrant Contact Details Line 1`
+   (`warrantContactDetails`; `Clamping Contractor name` until the CCT-1222 table made the contractor "not in the GOB
+   API", 2026-12-03) are flagged for this reason alone — `Terms` and
    `WarrantContactDetails` declare no `required:` list in the contract, so this is not a
    schema-required backfill; it exists purely to keep those two entities from ever being emitted
    empty.
 
-There are **14** `baseline: true` entries in `field-paths.yaml`. Ten of them (`Account Total`,
+**Since CIMD-4689 (QA, 2026-12-02) every mapped row is `baseline: true` (one row per path), and rows cover all 92
+properties of the v0.8.0 `NowsDataItems` schema: every requested entity comes back with every property, mandatory and
+optional, whichever result code is posted. A result code's field list no longer changes which properties appear; only
+the entities CP requests do. The paragraph below describes the earlier, per-code design and is kept for history.**
+
+There were **15** `baseline: true` entries in `field-paths.yaml` before CIMD-4689. `Account Date Imposed` (`accountDateImposed`) keeps
+that root filled when CP requests it, since `Date Imposed` became the offence's date (CCT-1222 table, 2026-12-03). Ten of
+them (`Account Total`,
 `Defendant Name`, `Offence Date Imposed`, `Offence Code`, `Offence Title`, `Offence Total`,
 `Imposition Amount Paid`, `Imposition Balance`, `CT Account Number`, `CT Sort Code`) have no CIMD-4372
 result-code row of their own and exist purely for reason 1 (`Account Total` is `offences.accountTotal`;

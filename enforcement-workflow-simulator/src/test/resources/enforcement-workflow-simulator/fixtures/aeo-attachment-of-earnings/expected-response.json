@@ -1,69 +1,105 @@
 {
-  "caseUrn": "E012233445",
-  "timestamp": "2026-09-17T10:20:00Z",
-  "correlationId": "b2c3d4e5-2222-3333-4444-555566667777",
-  "nowsDataItems": {
-    "defendant": {
-      "defName": "David O'Connor",
-      "DoB": "11 Aug 1979",
-      "nationalInsuranceNumber": "DO119855C",
-      "homeTelNo": "01517334562",
-      "mobileTelNo": "07700900223",
-      "defAddress": {
-        "defAddressLine1": "32 Sefton Park Road",
-        "defAddressLine2": "",
-        "defAddressLine3": "Liverpool",
-        "defPostcode": "L8 3SB"
+  "caseUrn" : "E012233445",
+  "timestamp" : "2026-09-17T10:20:00Z",
+  "correlationId" : "b2c3d4e5-2222-3333-4444-555566667777",
+  "nowsDataItems" : {
+    "defendant" : {
+      "defName" : "David O'Connor",
+      "nationalInsuranceNumber" : "DO119855C",
+      "DoB" : "11 Aug 1979",
+      "homeTelNo" : "01517334562",
+      "businessTelNo" : "01632960002",
+      "mobileTelNo" : "07700900223",
+      "email1" : "defendant1@example.org",
+      "email2" : "defendant2@example.org",
+      "assetVehicleReg" : "CD34EFG",
+      "assetVehicleMake" : "Ford",
+      "alias1" : "Sim Alias One",
+      "alias2" : "Sim Alias Two",
+      "alias3" : "Sim Alias Three",
+      "alias4" : "Sim Alias Four",
+      "alias5" : "Sim Alias Five",
+      "defAddress" : {
+        "defAddressLine1" : "32 Sefton Park Road",
+        "defAddressLine2" : "",
+        "defAddressLine3" : "Liverpool",
+        "defPostcode" : "L8 3SB"
       },
-      "accountNotes": {
-        "accountNote1": "Employer: Bright Star Logistics Ltd, employed since Mar 2022",
-        "accountNote2": "",
-        "accountNote3": ""
+      "accountNotes" : {
+        "accountNote1" : "Employer: Bright Star Logistics Ltd, employed since Mar 2022",
+        "accountNote2" : "",
+        "accountNote3" : ""
       },
-      "imposingCourt": {
-        "ljaCode": 903,
-        "courtName": "Liverpool Magistrates' Court"
+      "imposingCourt" : {
+        "ljaCode" : 903,
+        "courtName" : "Liverpool Magistrates' Court"
       },
-      "daysInDefault": 88
-    },
-    "accountNumber": "5588332255",
-    "accountBalance": 560,
-    "accountDateImposed": "20 Apr 2026",
-    "offences": {
-      "offence": [
-        {
-          "dateImposed": "20 Apr 2026",
-          "caseNumber": "CASE-2026-0233",
-          "offenceCode": "SP30",
-          "offenceTitle": "Exceeding statutory speed limit on a public road",
-          "vehicleReg": "LV20 KAB",
-          "impositions": {
-            "imposition": [
-              {
-                "impositionType": "Fine",
-                "amountImposed": 400,
-                "amountPaid": 40,
-                "impositionBalance": 360
-              },
-              {
-                "impositionType": "Victim Surcharge",
-                "amountImposed": 160,
-                "amountPaid": 0,
-                "impositionBalance": 160
-              },
-              {
-                "impositionType": "Costs",
-                "amountImposed": 40,
-                "amountPaid": 0,
-                "impositionBalance": 40
-              }
-            ]
-          },
-          "offenceTotal": 600
+      "parentGuardian" : {
+        "parentToPayFlag" : "N",
+        "parentGuardianName" : "Parent Guardian",
+        "parentGuardianAddress" : {
+          "parentGuardianAddressLine1" : "2 Simulator Street",
+          "parentGuardianAddressLine2" : "Simtown",
+          "parentGuardianAddressLine3" : "ZZ99 9ZY"
         }
-      ],
-      "accountTotal": 600,
-      "accountPaid": 40
-    }
+      },
+      "daysInDefault" : 88
+    },
+    "offences" : {
+      "offence" : [ {
+        "dateImposed" : "20 Apr 2026",
+        "caseNumber" : "CASE-2026-0233",
+        "offenceCode" : "SP30",
+        "offenceTitle" : "Exceeding statutory speed limit on a public road",
+        "cymraeg_offenceTitle" : "Trosedd Efelychiedig",
+        "ticketNumber" : "TKT0042",
+        "centralTicketOfficeName" : "Simulated Central Ticket Office",
+        "vehicleReg" : "LV20 KAB",
+        "timeOfOffence" : "14:00",
+        "placeOfOffence" : "High Street",
+        "noticeToOwnerNoticeToHirer" : "2026-02-01 09:15",
+        "dateIssued" : "01 Feb 2026",
+        "licenceNo" : "SIMUL801015AB9CD",
+        "impositions" : {
+          "imposition" : [ {
+            "impositionCode" : "FO",
+            "impositionType" : "Fine",
+            "impositionText" : "Fine",
+            "cymraeg_impositionText" : "Dirwy",
+            "amountImposed" : 400.0,
+            "amountPaid" : 40.0,
+            "impositionBalance" : 360.0,
+            "creditor" : {
+              "creditorName" : "Simulated Creditor",
+              "creditorAddress" : {
+                "creditorAddressLine1" : "3 Creditor Road",
+                "creditorAddressLine2" : "Simtown",
+                "creditorAddressLine3" : "Simshire",
+                "creditorAddressLine4" : "ZZ99 9ZX"
+              },
+              "creditorSortCode" : 112233,
+              "creditorBankAccountNumber" : 12345678,
+              "creditorBankAccountReference" : "SIMREF0001"
+            }
+          }, {
+            "impositionType" : "Victim Surcharge",
+            "amountImposed" : 160.0,
+            "amountPaid" : 0.0,
+            "impositionBalance" : 160.0
+          }, {
+            "impositionType" : "Costs",
+            "amountImposed" : 40.0,
+            "amountPaid" : 0.0,
+            "impositionBalance" : 40.0
+          } ]
+        },
+        "offenceTotal" : 600.0
+      } ],
+      "accountTotal" : 600.0,
+      "accountPaid" : 40.0
+    },
+    "accountBalance" : 560.0,
+    "accountNumber" : "5588332255",
+    "accountDateImposed" : "20 Apr 2026"
   }
 }

@@ -1,8 +1,8 @@
-"Account No.":            { path: accountNumber,        type: string,  default: "ACC0001" }
+"Account No.":            { path: accountNumber,        type: string,  default: "ACC0001", baseline: true }
 # BA 2026-11-20: GOB's accountBalance is both the "Total Balance" and the "Balance Outstanding" of the CIMD-4372 table
 # (the same value, so the same default). offences.accountTotal, which Offences requires, is the baseline row "Account
 # Total" below; no result code lists it.
-"Total Balance":          { path: accountBalance,       type: number,  default: 1250.00 }
+"Total Balance":          { path: accountBalance,       type: number,  default: 1250.00, baseline: true }
 "Balance Outstanding":    { path: accountBalance,       type: number,  default: 1250.00 }
 # `baseline: true` means "this path is schema-required", full stop — not "this entry was added
 # for Task 8" and not "no result code posts this". These next three are schema-required (Offences
@@ -20,72 +20,61 @@
     type: number, default: 1250.00, baseline: true
   }
 "Imposition type":
-  { path: "offences.offence[0].impositions.imposition[0].impositionType", type: string, default: "Fine" }
-"Date Imposed":           { path: accountDateImposed,   type: string,  default: "15 Jan 2026" }
-"Time of Offence":        { path: "offences.offence[0].timeOfOffence", type: string, default: "14:00" }
-"Place of offence":       { path: "offences.offence[0].placeOfOffence", type: string, default: "High Street" }
-"Ticket No.":             { path: "offences.offence[0].ticketNumber", type: string, default: "TKT0042" }
-"Vehicle Reg. No.":       { path: "offences.offence[0].vehicleReg", type: string, default: "AB12CDE" }
-"Vehicle Make":           { path: defendant.assetVehicleMake, type: string, default: "Ford" }
+  { path: "offences.offence[0].impositions.imposition[0].impositionType", type: string, default: "Fine", baseline: true }
+# Date Imposed is the offence's (tech lead / BA 2026-12-03), so it shares its path with the baseline row "Offence Date
+# Imposed" below. "Account Date Imposed" keeps the account-level root filled when CP requests that entity.
+"Date Imposed":           { path: "offences.offence[0].dateImposed", type: string, default: "15 Jan 2026" }
+"Account Date Imposed":   { path: accountDateImposed,   type: string,  default: "15 Jan 2026", baseline: true }
+"Time of Offence":        { path: "offences.offence[0].timeOfOffence", type: string, default: "14:00", baseline: true }
+"Place of offence":       { path: "offences.offence[0].placeOfOffence", type: string, default: "High Street", baseline: true }
+"Ticket No.":             { path: "offences.offence[0].ticketNumber", type: string, default: "TKT0042", baseline: true }
+"Vehicle Reg. No.":       { path: "offences.offence[0].vehicleReg", type: string, default: "AB12CDE", baseline: true }
+"Vehicle Make":           { path: defendant.assetVehicleMake, type: string, default: "Ford", baseline: true }
 "NTO issued on <date> & <time>":
-  { path: "offences.offence[0].noticeToOwnerNoticeToHirer", type: string, default: "2026-02-01 09:15" }
+  { path: "offences.offence[0].noticeToOwnerNoticeToHirer", type: string, default: "2026-02-01 09:15", baseline: true }
 # terms (v0.8.0): english_due and english_firstDate are dates (DD Mon YYYY), english_instalment and english_lumpsum
 # currency text with the pound sign, as GOB writes them (CIMD-4372 example 3: "30 Sep 2026", "£80.00"; hearing-nows
 # sample "£150.00"). english_due was "Monthly" and the amounts had no "£" until 2026-11-19.
 "Payment Terms":          { path: terms.english_due,    type: string,  default: "31 May 2026", baseline: true }
-"Due Date":               { path: terms.english_firstDate, type: string, default: "31 May 2026" }
-"Instalment Amount":      { path: terms.english_instalment, type: string, default: "£20.00" }
-"Lump Sum":               { path: terms.english_lumpsum, type: string,  default: "£0.00" }
-"Payment period":         { path: terms.english_instalmentPaymentPeriod, type: string, default: "Monthly" }
-"Warrant No":             { path: accountWarrantNumber, type: string,  default: "012/26/00123" }
-"Bail Amount":            { path: accountBailAmount,    type: number,  default: 500.00 }
-"Days Before Release of Warrant": { path: daysBeforeReleaseWarrant, type: integer, default: 14 }
-# Finding I3: these two rows deliberately target the SAME schema path
-# (warrantContactDetails.warrantContactDetailsLine1). A result code posts at most one of the two
-# in practice (see result-codes.yaml: "Clamping Contractor name" appears in two codes, "Process
-# Server Name" in one, and never together), so the posted code's own value always wins via
-# NowsDataItemsAssembler.put() and this collision does not currently reach a response that way.
-#
-# The reason this still matters: any consumer that walks catalogue.fieldPaths() in bulk — a
-# future defaultFor()-style union, a diagnostic dump, a codegen step — would encounter both rows
-# writing the same path and needs a deterministic, not accidental, answer for which one "wins".
-# CatalogueLoader now preserves this file's row order deterministically (Collections
-# .unmodifiableMap over the parsed LinkedHashMap, not Map.copyOf(), which randomises iteration
-# order per JVM — see CatalogueLoader.load()) rather than papering over the ambiguity, and
-# "Clamping Contractor name" is deliberately placed LAST of the two rows below, so a last-write-
-# wins consumer resolves to it: it is the more common of the two in result-codes.yaml (posted by
-# two codes vs. one), so the more representative choice absent any other signal. This is an
-# explicit editorial choice, not an accident of file order — do not reorder without updating the
-# pinning test in CatalogueLoaderTest
-# (preserves_catalogue_file_order_deterministically_for_a_path_written_by_two_labels).
-#
-# Only "Clamping Contractor name" — the deliberate winner above — carries `baseline: true`. It was
-# flagged so that warrantContactDetails, an object-typed root with no OTHER baseline row, is never
-# emitted as `{}` for a requested-but-untouched entity (defaultFor() unions only baseline: true
-# rows for an object-typed root — see the comment below and NowsDataItemsAssembler). "Process
-# Server Name" stays non-baseline deliberately: flagging both would recreate exactly the same
-# same-path collision inside defaultFor()'s own union, which the ordering above exists to avoid
-# rather than reproduce.
-"Process Server Name":
-  { path: warrantContactDetails.warrantContactDetailsLine1, type: string, default: "Process Server Ltd" }
-"Contractor's Name":
-  { path: warrantContactDetails.warrantContactDetailsLine2, type: string, default: "Enforcement Contractor Ltd" }
-"Contractor's Address":
-  { path: warrantContactDetails.warrantContactDetailsLine3, type: string, default: "1 Contractor Way, Testville" }
-"Clamping Contractor name":
+"Due Date":               { path: terms.english_firstDate, type: string, default: "31 May 2026", baseline: true }
+"Instalment Amount":      { path: terms.english_instalment, type: string, default: "£20.00", baseline: true }
+"Lump Sum":               { path: terms.english_lumpsum, type: string,  default: "£0.00", baseline: true }
+"Payment period":         { path: terms.english_instalmentPaymentPeriod, type: string, default: "Monthly", baseline: true }
+"Warrant No":             { path: accountWarrantNumber, type: string,  default: "012/26/00123", baseline: true }
+"Bail Amount":            { path: accountBailAmount,    type: number,  default: 500.00, baseline: true }
+"Days Before Release of Warrant": { path: daysBeforeReleaseWarrant, type: integer, default: 14, baseline: true }
+# CCT-1222 Confluence "Data required from GOB" table, GOB API enum column (2026-12-03, the final source): the process
+# server / GOB enforcer name comes from the CP result's enforcer code prompt (CIMD-4336), and the clamping contractor's
+# name and address are not in the GOB API, so none of these labels is emitted. Until then they wrote
+# warrantContactDetails lines 1-3. "Warrant Contact Details Line 1" is the one baseline row of the object-typed root
+# warrantContactDetails, so a requested-but-untouched Warrant Contact Details entity is never emitted as `{}`.
+"Process Server Name":      { unmapped: true, reason: "from the CP result's enforcer code prompt (CIMD-4336), not from GOB" }
+"Contractor's Name":        { unmapped: true, reason: "not in the GOB API (CCT-1222 table)" }
+"Contractor's Address":     { unmapped: true, reason: "not in the GOB API (CCT-1222 table)" }
+"Clamping Contractor name": { unmapped: true, reason: "not in the GOB API (CCT-1222 table)" }
+"Warrant Contact Details Line 1":
   {
     path: warrantContactDetails.warrantContactDetailsLine1, type: string,
-    default: "Clamping Contractor Ltd", baseline: true
+    default: "Simulated Enforcement Agent", baseline: true
   }
 "Parent Name and Address":
-  { path: defendant.parentGuardian.parentGuardianName, type: string, default: "Parent Guardian" }
+  { path: defendant.parentGuardian.parentGuardianName, type: string, default: "Parent Guardian", baseline: true }
 "<Notes 1..3>":
-  { path: defendant.accountNotes.accountNote1, type: string, default: "Simulator generated note" }
+  { path: defendant.accountNotes.accountNote1, type: string, default: "Simulator generated note", baseline: true }
+# CCT-1222 table (2026-12-03): labels of the GOB entities "Defendant Account" and "Account History".
+"Asset vehicle reg":      { path: defendant.assetVehicleReg, type: string, default: "CD34EFG", baseline: true }
+"Imposing Court":         { path: defendant.imposingCourt.courtName, type: string, default: "Simulated Magistrates' Court", baseline: true }
+"Periodic Orders - Date": { path: "paymentHistory.payment[0].paymentDate", type: string, default: "01 Mar 2026", baseline: true }
+"Periodic Orders - Result": { path: "paymentHistory.payment[0].paymentEventCode", type: string, default: "AEO", baseline: true }
+"Periodic Orders - Amount": { path: "paymentHistory.payment[0].paymentAmount", type: number, default: 25.00, baseline: true }
+"Periodic Orders - Type of payment": { path: "paymentHistory.payment[0].paymentType", type: string, default: "Deduction", baseline: true }
 
 # Labels with no property in v0.3.0 — emitted nowhere. See spec §6.2 and OQ-7.
 "Date of Offence":        { unmapped: true, reason: "dateIssued is the NTO issue date, not the offence date" }
-"Start time of offence":  { unmapped: true, reason: "schema has a single timeOfOffence, not a range" }
-"End time of offence":    { unmapped: true, reason: "no property in v0.3.0" }
+# CCT-1222 table (2026-12-03): start and end time are the offence's single timeOfOffence.
+"Start time of offence":  { path: "offences.offence[0].timeOfOffence", type: string, default: "14:00" }
+"End time of offence":    { path: "offences.offence[0].timeOfOffence", type: string, default: "14:00" }
+"Periodic Orders - Arrears": { unmapped: true, reason: "no arrears property in Account History" }
 "Reserve Terms":          { unmapped: true, reason: "no property in v0.3.0" }
 "Reason for decision":    { unmapped: true, reason: "accountNotes are free text, not a decision reason" }
 "[Directions]":           { unmapped: true, reason: "no property in v0.3.0; optional in the CIMD-4372 table" }
@@ -106,17 +95,17 @@
 # merge-filled this way, so a code's own contribution stays observable. A consequence of the
 # baseline-only union: an entity with NO baseline row at all still comes back as `{}` for a
 # requested-but-untouched entity, even if its schema has a `required` block — this is why "Payment
-# Terms" (terms) and "Clamping Contractor name" (warrantContactDetails) above are also flagged
+# Terms" (terms) and "Warrant Contact Details Line 1" (warrantContactDetails) above are also flagged
 # baseline: true, one representative row each, so those two object-typed roots are never emitted
 # empty either. Verified against v0.4.0 directly (not copied from anywhere): Defendant requires
 # only defName; Offence requires dateImposed/offenceCode/offenceTitle/impositions/offenceTotal;
 # Imposition requires amountImposed/amountPaid/impositionBalance (amountImposed is the one above,
 # covered by "Amount Imposed"); CtBankDetails requires both ct_account_number and ct_sort_code.
 # PaymentHistory and TransactionHistory declare no required properties at all (the
-# `payment`/`transaction` arrays are not themselves required) AND have no field-paths.yaml rows of
-# their own at all, so they are not "object-typed" by NowsDataItemsAssembler#isObjectTyped's
-# structural test; they fall back to an empty branch, which already validates, so neither needs a
-# baseline entry here.
+# `payment`/`transaction` arrays are not themselves required), so neither needs a baseline entry:
+# a requested-but-untouched one comes back as `{}`, which validates. PaymentHistory has rows since
+# 2026-12-03 (the "Periodic Orders" labels, which AEO posts all of, required paymentDate and
+# paymentEventCode included); TransactionHistory still has none.
 "Defendant Name":
   { path: defendant.defName, type: string, default: "Simulated Defendant", baseline: true }
 "Offence Date Imposed":
@@ -141,3 +130,79 @@
   { path: ctBankDetails.ct_account_number, type: integer, default: 12345678, baseline: true }
 "CT Sort Code":
   { path: ctBankDetails.ct_sort_code, type: integer, default: 112233, baseline: true }
+
+# CIMD-4689 (QA, 2026-12-02): the simulator returns every property of every requested entity, mandatory and optional,
+# so the NOWs can be tested with full data. Every mapped row above is `baseline: true` (one per path), and the rows
+# below cover the rest of the v0.8.0 NowsDataItems schema, which no CCT-1222 / CIMD-4372 label names. Values are
+# synthetic; dates use the contract's DD Mon YYYY.
+"Defendant Address Line 1":  { path: defendant.defAddress.defAddressLine1, type: string, default: "1 Simulator Street", baseline: true }
+"Defendant Address Line 2":  { path: defendant.defAddress.defAddressLine2, type: string, default: "Simtown", baseline: true }
+"Defendant Address Line 3":  { path: defendant.defAddress.defAddressLine3, type: string, default: "Simshire", baseline: true }
+"Defendant Postcode":        { path: defendant.defAddress.defPostcode, type: string, default: "ZZ99 9ZZ", baseline: true }
+"National Insurance Number": { path: defendant.nationalInsuranceNumber, type: string, default: "QQ123456C", baseline: true }
+"Date of Birth":             { path: defendant.DoB, type: string, default: "15 Jun 1985", baseline: true }
+"Home Telephone Number":     { path: defendant.homeTelNo, type: string, default: "01632960001", baseline: true }
+"Business Telephone Number": { path: defendant.businessTelNo, type: string, default: "01632960002", baseline: true }
+"Mobile Telephone Number":   { path: defendant.mobileTelNo, type: string, default: "07700900001", baseline: true }
+"Email Address 1":           { path: defendant.email1, type: string, default: "defendant1@example.org", baseline: true }
+"Email Address 2":           { path: defendant.email2, type: string, default: "defendant2@example.org", baseline: true }
+"Alias Name 1":              { path: defendant.alias1, type: string, default: "Sim Alias One", baseline: true }
+"Alias Name 2":              { path: defendant.alias2, type: string, default: "Sim Alias Two", baseline: true }
+"Alias Name 3":              { path: defendant.alias3, type: string, default: "Sim Alias Three", baseline: true }
+"Alias Name 4":              { path: defendant.alias4, type: string, default: "Sim Alias Four", baseline: true }
+"Alias Name 5":              { path: defendant.alias5, type: string, default: "Sim Alias Five", baseline: true }
+"Account Note 2":            { path: defendant.accountNotes.accountNote2, type: string, default: "Simulator generated note 2", baseline: true }
+"Account Note 3":            { path: defendant.accountNotes.accountNote3, type: string, default: "Simulator generated note 3", baseline: true }
+"Imposing Court LJA Code":   { path: defendant.imposingCourt.ljaCode, type: integer, default: 2577, baseline: true }
+"Parent to Pay":             { path: defendant.parentGuardian.parentToPayFlag, type: string, default: "N", baseline: true }
+"Parent Guardian Address Line 1":
+  { path: defendant.parentGuardian.parentGuardianAddress.parentGuardianAddressLine1, type: string, default: "2 Simulator Street", baseline: true }
+"Parent Guardian Address Line 2":
+  { path: defendant.parentGuardian.parentGuardianAddress.parentGuardianAddressLine2, type: string, default: "Simtown", baseline: true }
+"Parent Guardian Address Line 3":
+  { path: defendant.parentGuardian.parentGuardianAddress.parentGuardianAddressLine3, type: string, default: "ZZ99 9ZY", baseline: true }
+"Days in Default":           { path: defendant.daysInDefault, type: integer, default: 30, baseline: true }
+"Payment Credit or Debit":   { path: "paymentHistory.payment[0].creditOrDebit", type: string, default: "CR", baseline: true }
+"Transaction Account Date":  { path: "transactionHistory.transaction[0].accountDate", type: string, default: "01 Mar 2026", baseline: true }
+"Transaction Event Code":    { path: "transactionHistory.transaction[0].accountEventCode", type: string, default: "PAY", baseline: true }
+"Transaction Event Details": { path: "transactionHistory.transaction[0].accountEventDetails", type: string, default: "Payment received", baseline: true }
+"Offence Case Number":       { path: "offences.offence[0].caseNumber", type: string, default: "SIMCASE0001", baseline: true }
+"Offence Title (Cymraeg)":   { path: "offences.offence[0].cymraeg_offenceTitle", type: string, default: "Trosedd Efelychiedig", baseline: true }
+"Central Ticket Office Name": { path: "offences.offence[0].centralTicketOfficeName", type: string, default: "Simulated Central Ticket Office", baseline: true }
+"NTO Date Issued":           { path: "offences.offence[0].dateIssued", type: string, default: "01 Feb 2026", baseline: true }
+"Licence Number":            { path: "offences.offence[0].licenceNo", type: string, default: "SIMUL801015AB9CD", baseline: true }
+"Imposition Code":
+  { path: "offences.offence[0].impositions.imposition[0].impositionCode", type: string, default: "FO", baseline: true }
+"Imposition Text":
+  { path: "offences.offence[0].impositions.imposition[0].impositionText", type: string, default: "Fine", baseline: true }
+"Imposition Text (Cymraeg)":
+  { path: "offences.offence[0].impositions.imposition[0].cymraeg_impositionText", type: string, default: "Dirwy", baseline: true }
+"Creditor Name":
+  { path: "offences.offence[0].impositions.imposition[0].creditor.creditorName", type: string, default: "Simulated Creditor", baseline: true }
+"Creditor Address Line 1":
+  { path: "offences.offence[0].impositions.imposition[0].creditor.creditorAddress.creditorAddressLine1", type: string, default: "3 Creditor Road", baseline: true }
+"Creditor Address Line 2":
+  { path: "offences.offence[0].impositions.imposition[0].creditor.creditorAddress.creditorAddressLine2", type: string, default: "Simtown", baseline: true }
+"Creditor Address Line 3":
+  { path: "offences.offence[0].impositions.imposition[0].creditor.creditorAddress.creditorAddressLine3", type: string, default: "Simshire", baseline: true }
+"Creditor Address Line 4":
+  { path: "offences.offence[0].impositions.imposition[0].creditor.creditorAddress.creditorAddressLine4", type: string, default: "ZZ99 9ZX", baseline: true }
+"Creditor Sort Code":
+  { path: "offences.offence[0].impositions.imposition[0].creditor.creditorSortCode", type: integer, default: 112233, baseline: true }
+"Creditor Bank Account Number":
+  { path: "offences.offence[0].impositions.imposition[0].creditor.creditorBankAccountNumber", type: integer, default: 12345678, baseline: true }
+"Creditor Bank Account Reference":
+  { path: "offences.offence[0].impositions.imposition[0].creditor.creditorBankAccountReference", type: string, default: "SIMREF0001", baseline: true }
+"Payment Due Date (Cymraeg)":            { path: terms.cymraeg_due, type: string, default: "31 May 2026", baseline: true }
+"Payment Instalment (Cymraeg)":          { path: terms.cymraeg_instalment, type: string, default: "£20.00", baseline: true }
+"Payment Lumpsum (Cymraeg)":             { path: terms.cymraeg_lumpsum, type: string, default: "£0.00", baseline: true }
+"Instalment Payment Period (Cymraeg)":   { path: terms.cymraeg_instalmentPaymentPeriod, type: string, default: "Monthly", baseline: true }
+"Payment First Date (Cymraeg)":          { path: terms.cymraeg_firstDate, type: string, default: "31 May 2026", baseline: true }
+"Warrant Contact Details Line 2":
+  { path: warrantContactDetails.warrantContactDetailsLine2, type: string, default: "4 Enforcement Way", baseline: true }
+"Warrant Contact Details Line 3":
+  { path: warrantContactDetails.warrantContactDetailsLine3, type: string, default: "Simtown", baseline: true }
+"Warrant Contact Details Line 4":
+  { path: warrantContactDetails.warrantContactDetailsLine4, type: string, default: "ZZ99 9ZW", baseline: true }
+"Warrant Contact Details Line 5":
+  { path: warrantContactDetails.warrantContactDetailsLine5, type: string, default: "01632960003", baseline: true }
