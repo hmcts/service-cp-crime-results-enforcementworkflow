@@ -11,6 +11,7 @@ import uk.gov.hmcts.cp.event.HearingResultedEvent;
 import uk.gov.hmcts.cp.event.HearingResultedEvent.Defendant;
 import uk.gov.hmcts.cp.event.HearingResultedEvent.PersonDetails;
 import uk.gov.hmcts.cp.openapi.model.HearingResultedRequest;
+import uk.gov.hmcts.cp.config.HearingResultProperties;
 import uk.gov.hmcts.cp.service.ResolvedCodes;
 import uk.gov.hmcts.cp.service.ResolvedResult;
 import uk.gov.hmcts.cp.service.SelectionResult;
@@ -98,6 +99,8 @@ class HearingResultedRequestMapperTest {
         assertThat(request.getDefendantDetails().getPostcode()).isEqualTo("ZZ9 9ZZ ");
     }
 
+    // mapper() neutralises jail-days-result-codes (noJailDays()): this is "N" because no code is in that set here,
+    // not because SC itself is exempt - see prison_sentence_indicator_should_be_y_... below for the real CIMD-4253 rule
     @Test
     void safe_defaults_should_be_applied() {
         final HearingResultedRequest request = mapped(Fixtures.event("hearing-resulted-enforcement.json"));
@@ -264,7 +267,7 @@ class HearingResultedRequestMapperTest {
         final HearingResultedEvent event = Fixtures.event("hearing-resulted-enforcement.json");
 
         final MappingResult result = new HearingResultedRequestMapper(new PaymentTermsMapper(properties, new PaymentValueParser(properties)),
-                noCourtroomMapping(), new NextHearingMapper(), new ParentGuardianMapper())
+                noCourtroomMapping(), new NextHearingMapper(), new ParentGuardianMapper(), noJailDays())
                 .map(event, select(event), codes, Optional.empty());
 
         assertThat(result).isInstanceOfSatisfying(MappingResult.Mapped.class, m -> {
@@ -272,6 +275,84 @@ class HearingResultedRequestMapperTest {
             assertThat(m.request().getResults()).extracting(r -> r.getResultCode()).containsExactly("PDATE");
             assertThat(LibraContract.hearingResultedRequestViolations(PayloadJson.MAPPER.writeValueAsString(m.request()))).isEmpty();
         });
+    }
+
+    // CIMD-4695/CIMD-4253: the "for" prompt's "<N> Days|Weeks|Months|Years" value (real CW payload, CIMD-4695 comment)
+    @Test
+    void jail_days_should_be_set_on_a_cw_result_when_its_duration_can_be_read() {
+        final HearingResultProperties properties = new HearingResultProperties();
+        properties.setJailDaysPromptReferences(List.of("for"));
+        final ResolvedCodes codes = ResolvedCodes.fromResults(List.of(new ResolvedResult(null, UUID.randomUUID(), UUID.randomUUID(),
+                "CW", "CW", false, LocalDate.of(2026, 5, 3),
+                List.of(new HearingResultedEvent.JudicialResultPrompt("for", "For", "20 Days")))), List.of());
+        final PaymentTermsProperties paymentTerms = new PaymentTermsProperties();
+        final HearingResultedEvent event = Fixtures.event("hearing-resulted-enforcement.json");
+
+        final MappingResult result = new HearingResultedRequestMapper(new PaymentTermsMapper(paymentTerms, new PaymentValueParser(paymentTerms)),
+                noCourtroomMapping(), new NextHearingMapper(), new ParentGuardianMapper(), new JailDaysResolver(properties))
+                .map(event, select(event), codes, Optional.empty());
+
+        assertThat(result).isInstanceOfSatisfying(MappingResult.Mapped.class, m -> assertThat(m.request().getResults()).singleElement()
+                .satisfies(r -> {
+                    assertThat(r.getResultCode()).isEqualTo("CW");
+                    assertThat(r.getJailDays().intValue()).isEqualTo(20);
+                }));
+    }
+
+    @Test
+    void submission_should_be_unsendable_when_a_cw_result_has_no_jail_days_duration() {
+        final HearingResultProperties properties = new HearingResultProperties();
+        properties.setJailDaysPromptReferences(List.of("for"));
+        final ResolvedCodes codes = ResolvedCodes.fromResults(
+                List.of(new ResolvedResult(null, UUID.randomUUID(), UUID.randomUUID(), "CW", "CW", false, LocalDate.of(2026, 5, 3))), List.of());
+        final PaymentTermsProperties paymentTerms = new PaymentTermsProperties();
+        final HearingResultedEvent event = Fixtures.event("hearing-resulted-enforcement.json");
+
+        final MappingResult result = new HearingResultedRequestMapper(new PaymentTermsMapper(paymentTerms, new PaymentValueParser(paymentTerms)),
+                noCourtroomMapping(), new NextHearingMapper(), new ParentGuardianMapper(), new JailDaysResolver(properties))
+                .map(event, select(event), codes, Optional.empty());
+
+        assertThat(result).isInstanceOfSatisfying(MappingResult.Failed.class, f -> {
+            assertThat(f.reason()).isEqualTo(MappingFailureReason.JAIL_DAYS_MISSING);
+            assertThat(f.detail()).isEqualTo("CW jail days prompt missing");
+        });
+    }
+
+    // CIMD-4253 AC1/AC6: "Y" once at the enforcement level when any result is CW or SC - tested here with SC
+    @Test
+    void prison_sentence_indicator_should_be_y_when_an_sc_result_is_present() {
+        final HearingResultProperties properties = new HearingResultProperties();
+        properties.setJailDaysPromptReferences(List.of("for"));
+        final ResolvedCodes codes = ResolvedCodes.fromResults(List.of(new ResolvedResult(null, UUID.randomUUID(), UUID.randomUUID(),
+                "SC", "SC", false, LocalDate.of(2026, 5, 3),
+                List.of(new HearingResultedEvent.JudicialResultPrompt("for", "For", "20 Days")))), List.of());
+        final PaymentTermsProperties paymentTerms = new PaymentTermsProperties();
+        final HearingResultedEvent event = Fixtures.event("hearing-resulted-enforcement.json");
+
+        final MappingResult result = new HearingResultedRequestMapper(new PaymentTermsMapper(paymentTerms, new PaymentValueParser(paymentTerms)),
+                noCourtroomMapping(), new NextHearingMapper(), new ParentGuardianMapper(), new JailDaysResolver(properties))
+                .map(event, select(event), codes, Optional.empty());
+
+        assertThat(result).isInstanceOfSatisfying(MappingResult.Mapped.class,
+                m -> assertThat(m.request().getEnforcement().getPrisonSentenceIndicator().getValue()).isEqualTo("Y"));
+    }
+
+    // CIMD-4253 AC5: every other resultCode leaves the indicator "N"
+    @Test
+    void prison_sentence_indicator_should_be_n_without_a_cw_or_sc_result() {
+        final HearingResultProperties properties = new HearingResultProperties();
+        final ResolvedCodes codes = ResolvedCodes.fromResults(
+                List.of(new ResolvedResult(null, UUID.randomUUID(), UUID.randomUUID(), "SUMM", "SUMM", false, LocalDate.of(2026, 5, 3))),
+                List.of());
+        final PaymentTermsProperties paymentTerms = new PaymentTermsProperties();
+        final HearingResultedEvent event = Fixtures.event("hearing-resulted-enforcement.json");
+
+        final MappingResult result = new HearingResultedRequestMapper(new PaymentTermsMapper(paymentTerms, new PaymentValueParser(paymentTerms)),
+                noCourtroomMapping(), new NextHearingMapper(), new ParentGuardianMapper(), new JailDaysResolver(properties))
+                .map(event, select(event), codes, Optional.empty());
+
+        assertThat(result).isInstanceOfSatisfying(MappingResult.Mapped.class,
+                m -> assertThat(m.request().getEnforcement().getPrisonSentenceIndicator().getValue()).isEqualTo("N"));
     }
 
     @Test
@@ -298,7 +379,7 @@ class HearingResultedRequestMapperTest {
         final HearingResultedEvent event = Fixtures.event("hearing-resulted-enforcement.json");
 
         final MappingResult result = new HearingResultedRequestMapper(new PaymentTermsMapper(properties, new PaymentValueParser(properties)),
-                new CourtHearingLocationResolver(referenceData), new NextHearingMapper(), new ParentGuardianMapper()).map(event, select(event), SC_AND_WC,
+                new CourtHearingLocationResolver(referenceData), new NextHearingMapper(), new ParentGuardianMapper(), noJailDays()).map(event, select(event), SC_AND_WC,
                 Optional.empty());
 
         assertThat(result).isInstanceOfSatisfying(MappingResult.Mapped.class,
@@ -313,7 +394,7 @@ class HearingResultedRequestMapperTest {
         final HearingResultedEvent event = new HearingResultedEvent(base.hearing(), false, base.sharedTime(), null);
 
         new HearingResultedRequestMapper(new PaymentTermsMapper(properties, new PaymentValueParser(properties)),
-                new CourtHearingLocationResolver(referenceData), new NextHearingMapper(), new ParentGuardianMapper()).map(event, select(event), SC_AND_WC,
+                new CourtHearingLocationResolver(referenceData), new NextHearingMapper(), new ParentGuardianMapper(), noJailDays()).map(event, select(event), SC_AND_WC,
                 Optional.empty());
 
         verifyNoInteractions(referenceData);
@@ -368,12 +449,20 @@ class HearingResultedRequestMapperTest {
     private static HearingResultedRequestMapper mapper() {
         final PaymentTermsProperties properties = new PaymentTermsProperties();
         return new HearingResultedRequestMapper(new PaymentTermsMapper(properties, new PaymentValueParser(properties)),
-                noCourtroomMapping(), new NextHearingMapper(), new ParentGuardianMapper());
+                noCourtroomMapping(), new NextHearingMapper(), new ParentGuardianMapper(), noJailDays());
     }
 
     /** Reference data with no courtroom mapping: courtHearingLocation is the court centre's own code. */
     private static CourtHearingLocationResolver noCourtroomMapping() {
         return new CourtHearingLocationResolver(mock(ReferenceDataClient.class));
+    }
+
+    /** No GOB code taken as CW/SC (jailDays and prisonSentenceIndicator both): the SC fixtures here are unrelated to
+     * CIMD-4253/CIMD-4695, which have their own dedicated tests. */
+    private static JailDaysResolver noJailDays() {
+        final HearingResultProperties properties = new HearingResultProperties();
+        properties.setJailDaysResultCodes(List.of());
+        return new JailDaysResolver(properties);
     }
 
     private static SelectionResult.Selected select(final HearingResultedEvent event) {

@@ -44,6 +44,15 @@ public class HearingResultProperties {
      */
     private List<String> nextHearingResultCodes = new ArrayList<>(List.of("AEC", "BWTD", "SUMM", "CWN"));
 
+    /** GOB result codes {@code results[].jailDays} is sent with (CIMD-4253/CIMD-4695, T059 BA ruling: CW and SC only). */
+    private List<String> jailDaysResultCodes = new ArrayList<>(List.of("CW", "SC"));
+
+    /**
+     * Prompt references to read a CW/SC result's jail days from (CIMD-4253, T063). Empty until CP reference data
+     * confirms the real reference: jail days are then never sent, rather than guessed (constitution IX).
+     */
+    private List<String> jailDaysPromptReferences = new ArrayList<>();
+
     /** A SENDING row older than this is stale and is marked FAILED (INTERRUPTED), never resent (research.md R19). */
     private Duration staleSendingThreshold = Duration.ofMinutes(5);
 

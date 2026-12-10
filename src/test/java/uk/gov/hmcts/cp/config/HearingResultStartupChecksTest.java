@@ -19,7 +19,7 @@ class HearingResultStartupChecksTest {
         final PaymentTermsProperties properties = new PaymentTermsProperties();
         properties.getPrompts().setInstalmentAmount(List.of("test-secret-reference"));
 
-        new HearingResultStartupChecks(properties).warnIfPaymentTermsUnconfigured();
+        new HearingResultStartupChecks(properties, new HearingResultProperties()).warnIfPaymentTermsUnconfigured();
 
         assertThat(output).contains(HearingResultStartupChecks.PAYMENT_TERMS_WARNING)
                 .contains("prompts.frequency", "frequency-values", "yes-values")
@@ -41,8 +41,25 @@ class HearingResultStartupChecksTest {
         properties.setYesValues(List.of("test-yes"));
         properties.setNoValues(List.of("test-no"));
 
-        new HearingResultStartupChecks(properties).warnIfPaymentTermsUnconfigured();
+        new HearingResultStartupChecks(properties, new HearingResultProperties()).warnIfPaymentTermsUnconfigured();
 
         assertThat(output).doesNotContain(HearingResultStartupChecks.PAYMENT_TERMS_WARNING);
+    }
+
+    @Test
+    void startup_should_warn_when_jail_days_prompt_references_are_empty(final CapturedOutput output) {
+        new HearingResultStartupChecks(new PaymentTermsProperties(), new HearingResultProperties()).warnIfJailDaysUnconfigured();
+
+        assertThat(output).contains(HearingResultStartupChecks.JAIL_DAYS_WARNING);
+    }
+
+    @Test
+    void startup_should_not_warn_when_jail_days_prompt_references_are_configured(final CapturedOutput output) {
+        final HearingResultProperties properties = new HearingResultProperties();
+        properties.setJailDaysPromptReferences(List.of("for"));
+
+        new HearingResultStartupChecks(new PaymentTermsProperties(), properties).warnIfJailDaysUnconfigured();
+
+        assertThat(output).doesNotContain(HearingResultStartupChecks.JAIL_DAYS_WARNING);
     }
 }

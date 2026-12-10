@@ -13,5 +13,15 @@ public enum MappingFailureReason {
     PAYMENT_TERMS_UNREADABLE,
     /** Several payment terms results give different blocks (R7, OQ-2 default). */
     PAYMENT_TERMS_CONFLICTING,
-    ORGANISATION_DEFENDANT_NOT_SUPPORTED_YET
+    ORGANISATION_DEFENDANT_NOT_SUPPORTED_YET,
+    /** A CW/SC result has no captured jail-days duration (CIMD-4253 AC7/"Additional tests": missing-duration-for-cw-sc). */
+    JAIL_DAYS_MISSING,
+    /** A CW/SC result's captured duration cannot be read: not a recognised {@code <number> <D|W|M|Y>} shape (CIMD-4253). */
+    JAIL_DAYS_UNREADABLE,
+    /** A CW/SC result's captured duration is zero or negative (CIMD-4253 AC7: must-be-positive-integer). */
+    JAIL_DAYS_NOT_POSITIVE,
+    /** A CW/SC result's duration converts to more than 99999 days (CIMD-4253 AC7: exceeds-cp-business-rule-N5). */
+    JAIL_DAYS_EXCEEDS_LIMIT,
+    /** A CW/SC result's duration was captured more than once with disagreeing values: never guessed between. */
+    JAIL_DAYS_CONFLICTING
 }

@@ -16,11 +16,12 @@
     "nationalInsuranceNumber": "QQ123456C"
   },
   "enforcement": {
-    "prisonSentenceIndicator": "N"
+    "prisonSentenceIndicator": "Y"
   },
   "results": [
     {
-      "resultCode": "SC"
+      "resultCode": "SC",
+      "jailDays": 90
     },
     {
       "resultCode": "DW"
@@ -32,19 +33,13 @@
         "name": "Account Number"
       },
       {
-        "name": "Account Balance"
-      },
-      {
         "name": "Account Offences and Penalties"
-      },
-      {
-        "name": "Account Terms to Pay"
       },
       {
         "name": "Account Warrant Number"
       },
       {
-        "name": "Warrant Contact Details"
+        "name": "Account Balance"
       }
     ]
   }

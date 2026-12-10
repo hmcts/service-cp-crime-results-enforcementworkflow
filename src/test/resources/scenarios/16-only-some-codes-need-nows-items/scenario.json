@@ -1,5 +1,5 @@
 {
-  "description": "SC needs NOWS items and NOENF none (no CIMD-4372 row): both results are sent, and the data request holds only SC's items (story scenario 5, FR-010)",
+  "description": "SC needs NOWS items and NOENF none (no table row): both results are sent, and the data request holds only SC's items (story scenario 5, FR-010)",
   "event": "events/hearing-resulted-enforcement.json",
   "referenceData": {
     "11111111-1111-1111-1111-111111111111": "SC",

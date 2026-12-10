@@ -14,9 +14,10 @@ import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * US3 with the shortCode → NOWS data item mapping of {@code application.yaml} (CIMD-4634: the CIMD-4372 "Result vs
- * Required Field" table): the request carries the unique union of the configured items for the resulted CP shortCodes,
- * and codes the table has no row for request nothing.
+ * US3 with the shortCode → NOWS data item mapping of {@code application.yaml}, taken literally (2026-12-10) from the
+ * CCT-1222 Confluence "Data required from GOB" table's "GOB API NOWs data item (enum)" column: the request carries
+ * the unique union of the configured items for the resulted CP shortCodes, and codes the table has no row for
+ * request nothing.
  */
 class NowsDataRequestIntegrationTest extends WorkflowStubsIntegrationTestBase {
 
@@ -27,10 +28,10 @@ class NowsDataRequestIntegrationTest extends WorkflowStubsIntegrationTestBase {
         final String body = singlePost().getBodyAsString();
         final JsonNode items = PayloadJson.MAPPER.readTree(body).path("nowsDataRequest").path("nowsDataItems");
         assertThat(items.valueStream().map(item -> item.path("name").asString()).toList()).containsExactly(
-                // SC (Date Imposed comes from the offence since 2026-12-03, so no Account Date Imposed)
-                "Account Number", "Account Balance", "Account Offences and Penalties", "Account Terms to Pay",
+                // SC
+                "Account Number", "Account Offences and Penalties",
                 // WC (the table's DW row), without the items SC already asked for
-                "Account Warrant Number", "Warrant Contact Details");
+                "Account Warrant Number", "Account Balance");
         assertThat(LibraContract.hearingResultedRequestViolations(body)).isEmpty();
     }
 

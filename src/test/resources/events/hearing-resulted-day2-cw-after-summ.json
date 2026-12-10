@@ -103,7 +103,17 @@
                     "judicialResultTypeId": "aaaaaaa3-3333-3333-3333-333333333333",
                     "label": "Warrant of commitment in default of payment",
                     "orderedDate": "2026-05-17",
-                    "judicialResultPrompts": []
+                    "judicialResultPrompts": [
+                      {
+                        "judicialResultPromptTypeId": "e88c5759-c917-41a1-8cdd-e22ecb9cf5ae",
+                        "label": "For",
+                        "promptReference": "for",
+                        "promptSequence": 200,
+                        "durationSequence": 1,
+                        "type": "INT",
+                        "value": "90 Days"
+                      }
+                    ]
                   }
                 ]
               }

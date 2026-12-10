@@ -73,7 +73,17 @@
                     "orderedDate": "2026-05-03",
                     "lastSharedDateTime": "2018-10-25 15:30:23",
                     "category": "INTERMEDIARY",
-                    "judicialResultPrompts": [],
+                    "judicialResultPrompts": [
+                      {
+                        "judicialResultPromptTypeId": "e88c5759-c917-41a1-8cdd-e22ecb9cf5ae",
+                        "label": "For",
+                        "promptReference": "for",
+                        "promptSequence": 200,
+                        "durationSequence": 1,
+                        "type": "INT",
+                        "value": "90 Days"
+                      }
+                    ],
                     "judicialResultId": "aaaaaaa1-0000-0000-0000-000000000001",
                     "judicialResultTypeId": "11111111-1111-1111-1111-111111111111"
                   },

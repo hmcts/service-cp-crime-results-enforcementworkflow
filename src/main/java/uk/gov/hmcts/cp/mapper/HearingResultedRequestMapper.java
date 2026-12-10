@@ -15,6 +15,8 @@ import uk.gov.hmcts.cp.openapi.model.NowsDataRequest;
 import uk.gov.hmcts.cp.service.ResolvedCodes;
 import uk.gov.hmcts.cp.service.SelectionResult;
 
+import java.math.BigDecimal;
+import java.util.Map;
 import java.util.Optional;
 
 /**
@@ -31,6 +33,9 @@ import java.util.Optional;
  *       (CIMD-4668): sent with an enforcement next-hearing result (AEC, BWTD, SUMM, CWN).</li>
  *   <li>{@code parentGuardianDetails} comes from {@link ParentGuardianMapper} (CIMD-4250, CIMD-4746): sent when a parent or
  *       guardian is recorded against the defendant, omitted otherwise.</li>
+ *   <li>{@code results[].jailDays} and {@code enforcement.prisonSentenceIndicator} come from {@link JailDaysResolver}
+ *       (CIMD-4695, CIMD-4253): "Y" and a CW or SC result's captured duration converted to days when either is
+ *       present, "N" otherwise; the share is unsendable when a CW/SC result's duration cannot be read (AC7).</li>
  * </ul>
  */
 @Component
@@ -49,6 +54,7 @@ public class HearingResultedRequestMapper {
     private final CourtHearingLocationResolver courtHearingLocationResolver;
     private final NextHearingMapper nextHearingMapper;
     private final ParentGuardianMapper parentGuardianMapper;
+    private final JailDaysResolver jailDaysResolver;
 
     public MappingResult map(final HearingResultedEvent event, final SelectionResult.Selected selection,
                              final ResolvedCodes codes, final Optional<NowsDataRequest> nowsDataRequest) {
@@ -73,29 +79,44 @@ public class HearingResultedRequestMapper {
         } else {
             // CIMD-4667: the courtroom's OU code, looked up only once the share is otherwise sendable
             final String courtHearingLocation = courtHearingLocationResolver.resolve(event.hearing().courtCentre());
-            result = switch (paymentTermsMapper.map(codes)) {
-                case PaymentTermsOutcome.Unsendable unsendable -> failed(unsendable.reason(), unsendable.detail());
-                case PaymentTermsOutcome.Block block -> new MappingResult.Mapped(
-                        build(event, caseUrn, courtHearingLocation, defendant, codes, nowsDataRequest).paymentTerms(block.block()));
-                case PaymentTermsOutcome.None _ ->
-                        new MappingResult.Mapped(build(event, caseUrn, courtHearingLocation, defendant, codes, nowsDataRequest));
+            result = switch (jailDaysResolver.resolve(codes)) {
+                case JailDaysOutcome.Unsendable unsendable -> failed(unsendable.reason(), unsendable.detail());
+                case JailDaysOutcome.None _ ->
+                        mapPaymentTerms(event, caseUrn, courtHearingLocation, defendant, codes, nowsDataRequest, Map.of());
+                case JailDaysOutcome.Resolved resolved ->
+                        mapPaymentTerms(event, caseUrn, courtHearingLocation, defendant, codes, nowsDataRequest, resolved.jailDaysByCode());
             };
         }
         return result;
     }
 
+    private MappingResult mapPaymentTerms(final HearingResultedEvent event, final String caseUrn, final String courtHearingLocation,
+                                          final Defendant defendant, final ResolvedCodes codes, final Optional<NowsDataRequest> nowsDataRequest,
+                                          final Map<String, BigDecimal> jailDaysByCode) {
+        return switch (paymentTermsMapper.map(codes)) {
+            case PaymentTermsOutcome.Unsendable unsendable -> failed(unsendable.reason(), unsendable.detail());
+            case PaymentTermsOutcome.Block block -> new MappingResult.Mapped(build(event, caseUrn, courtHearingLocation, defendant,
+                    codes, nowsDataRequest, jailDaysByCode).paymentTerms(block.block()));
+            case PaymentTermsOutcome.None _ -> new MappingResult.Mapped(
+                    build(event, caseUrn, courtHearingLocation, defendant, codes, nowsDataRequest, jailDaysByCode));
+        };
+    }
+
     private HearingResultedRequest build(final HearingResultedEvent event, final String caseUrn, final String courtHearingLocation,
                                                 final Defendant defendant, final ResolvedCodes codes,
-                                                final Optional<NowsDataRequest> nowsDataRequest) {
+                                                final Optional<NowsDataRequest> nowsDataRequest, final Map<String, BigDecimal> jailDaysByCode) {
         final HearingResultedRequest request = new HearingResultedRequest()
                 .caseUrn(caseUrn)
                 .dateOfHearing(event.hearingDay())
                 .courtHearingLocation(courtHearingLocation)
                 .defendantDetails(defendantDetails(defendant))
-                .enforcement(nextHearingMapper.apply(
-                        new EnforcementDetails().prisonSentenceIndicator(EnforcementDetails.PrisonSentenceIndicatorEnum.N), codes));
+                .enforcement(nextHearingMapper.apply(new EnforcementDetails().prisonSentenceIndicator(
+                        jailDaysResolver.includesPrisonSentence(codes)
+                                ? EnforcementDetails.PrisonSentenceIndicatorEnum.Y : EnforcementDetails.PrisonSentenceIndicatorEnum.N),
+                        codes));
         parentGuardianMapper.map(defendant).ifPresent(request::parentGuardianDetails);
-        codes.gobCodes().forEach(code -> request.addResultsItem(new HearingResult().resultCode(code)));
+        codes.gobCodes().forEach(code -> request.addResultsItem(
+                new HearingResult().resultCode(code).jailDays(jailDaysByCode.get(code))));
         nowsDataRequest.ifPresent(request::nowsDataRequest);
         return request;
     }
