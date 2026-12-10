@@ -31,6 +31,8 @@ import java.util.Optional;
  *       terms result, omitted with none (AC2), and the share is unsendable when the block cannot be built.</li>
  *   <li>{@code enforcement.nextHearingDate} and {@code nextHearingCourtCode} come from {@link NextHearingMapper}
  *       (CIMD-4668): sent with an enforcement next-hearing result (AEC, BWTD, SUMM, CWN).</li>
+ *   <li>{@code parentGuardianDetails} comes from {@link ParentGuardianMapper} (CIMD-4250, CIMD-4746): sent when a parent or
+ *       guardian is recorded against the defendant, omitted otherwise.</li>
  *   <li>{@code results[].jailDays} and {@code enforcement.prisonSentenceIndicator} come from {@link JailDaysResolver}
  *       (CIMD-4695, CIMD-4253): "Y" and a CW or SC result's captured duration converted to days when either is
  *       present, "N" otherwise; the share is unsendable when a CW/SC result's duration cannot be read (AC7).</li>
@@ -51,6 +53,7 @@ public class HearingResultedRequestMapper {
     private final PaymentTermsMapper paymentTermsMapper;
     private final CourtHearingLocationResolver courtHearingLocationResolver;
     private final NextHearingMapper nextHearingMapper;
+    private final ParentGuardianMapper parentGuardianMapper;
     private final JailDaysResolver jailDaysResolver;
 
     public MappingResult map(final HearingResultedEvent event, final SelectionResult.Selected selection,
@@ -111,6 +114,7 @@ public class HearingResultedRequestMapper {
                         jailDaysResolver.includesPrisonSentence(codes)
                                 ? EnforcementDetails.PrisonSentenceIndicatorEnum.Y : EnforcementDetails.PrisonSentenceIndicatorEnum.N),
                         codes));
+        parentGuardianMapper.map(defendant).ifPresent(request::parentGuardianDetails);
         codes.gobCodes().forEach(code -> request.addResultsItem(
                 new HearingResult().resultCode(code).jailDays(jailDaysByCode.get(code))));
         nowsDataRequest.ifPresent(request::nowsDataRequest);

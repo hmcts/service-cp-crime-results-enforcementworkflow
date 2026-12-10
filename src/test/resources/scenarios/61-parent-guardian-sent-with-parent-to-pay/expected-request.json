@@ -1,0 +1,59 @@
+{
+  "caseUrn": "E012345678",
+  "dateOfHearing": "2026-05-03",
+  "courtHearingLocation": "B01LY00",
+  "defendantDetails": {
+    "prosecutorDefendantId": "1234567890",
+    "forename": "Edward",
+    "surname": "Harrison",
+    "homeTelephoneNumber": "02079460000",
+    "mobileTelephoneNumber": "07700900123",
+    "dateOfBirth": "2002-01-10",
+    "address1": "1 High Street",
+    "address2": "Tottenham",
+    "address3": "London",
+    "postcode": "ZZ99 9ZZ",
+    "nationalInsuranceNumber": "QQ123456C"
+  },
+  "parentGuardianDetails": {
+    "parentGuardianOrganisationName": "Margaret Harrison",
+    "parentGuardianAddress1": "1 High Street",
+    "parentGuardianAddress2": "Tottenham",
+    "parentGuardianAddress3": "London",
+    "parentGuardianPostcode": "ZZ99 9ZZ"
+  },
+  "paymentTerms": {
+    "instalmentFrequency": "W",
+    "paymentDueDate": "2031-03-07",
+    "instalmentAmount": 487.13,
+    "paymentCardRequested": "Y",
+    "parentToPay": "Y"
+  },
+  "enforcement": {
+    "prisonSentenceIndicator": "N"
+  },
+  "results": [
+    {
+      "resultCode": "PGPAY"
+    },
+    {
+      "resultCode": "INSTL"
+    }
+  ],
+  "nowsDataRequest": {
+    "nowsDataItems": [
+      {
+        "name": "Account Number"
+      },
+      {
+        "name": "Account Balance"
+      },
+      {
+        "name": "Account Offences and Penalties"
+      },
+      {
+        "name": "Defendant Account"
+      }
+    ]
+  }
+}
