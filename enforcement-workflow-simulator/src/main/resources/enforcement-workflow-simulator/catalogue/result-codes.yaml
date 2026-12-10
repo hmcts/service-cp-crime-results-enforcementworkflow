@@ -1,3 +1,15 @@
+# 2026-12-10 (developer): service-cp-crime-results-enforcementworkflow's nows-data-items-by-short-code was
+# overridden to request exactly the entities the CCT-1222 Confluence "Data required from GOB" table lists per
+# shortCode, dropping some of the CIMD-4372-sourced extras it had carried (e.g. SC no longer requests Account
+# Balance / Account Terms to Pay; MPSO no longer requests Account Terms to Pay / Account History; CLAMPS no
+# longer requests Account Number itself). This catalogue's field lists below are deliberately left as they were:
+# NowsDataItemsAssembler filters every field by the POSTED request's own nowsDataRequest.nowsDataItems
+# (HearingResultedRequest.requestedNowsDataItemNames(), see NowsDataItemsAssembler.assemble()), not by anything
+# read from here, so a field whose entity the caller didn't request is dropped regardless of what a result code's
+# row below lists. These rows stay a superset of what each code could contribute to a REQUESTED entity -
+# narrowing them to match one caller's current, narrower request would only make the simulator less useful to
+# any other caller (a manual request, a future config, a different service) that asks for more.
+#
 # ABDC: the account number and balance only (BA 2026-11-20; "Balance Outstanding" was a typo in the CIMD-4372 row:
 # accountBalance is both the Total Balance and the Balance Outstanding).
 ABDC:   { fields: ["Account No.", "Total Balance"] }

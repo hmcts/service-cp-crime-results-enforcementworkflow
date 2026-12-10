@@ -120,8 +120,7 @@ cp:
       TFOUT: TFOOUT
       WC: DW
       WWDN: WDN
-    # research.md R7: CP shortCode -> GOB NowsDataItemName values. CIMD-4634: the rows of the "Result vs Required Field"
-    # table, column "Response entity(s) in nowsDataItems", of CIMD-4372 (BA, as written; camelCase entity -> enum name).
+    # research.md R7: CP shortCode -> GOB NowsDataItemName values.
     # Keyed by the CP shortCode before result-code-renames: the table's DW row is CP's WC, its TFOUT / TFOOUT row both.
     # Codes not listed (e.g. NOENF, WDN, BPOCRFSD) request nothing, so nowsDataRequest is left out.
     # 2026-11-20 (BA): the table's "Defendant Account" means the GOB account number, so it is requested as
@@ -129,53 +128,52 @@ cp:
     # is `accountNumber`); the warrant rows request it too. ABDC corrected to the account number and balance only
     # (accountBalance is both Total Balance and Balance Outstanding). LATG / LATR are descoped (no rows).
     # Still open with the BA: the codes not in the table.
-    # 2026-12-03 (developer, from the CCT-1222 Confluence "Data required from GOB" table and its new GOB API enum column):
-    # every item that table needs is added (BPOC and FIDIP rows are new); nothing is removed, except Account Date Imposed:
-    # Date Imposed comes from the offence (tech lead, BA), so every code that needs it requests Account Offences and
-    # Penalties. "Defendant Account" here is GOB's `defendant` entity (vehicle make, account notes, imposing court,
-    # parent/guardian), not the account number.
+    # 2026-12-10 (developer, overriding the 2026-12-03 pass below): this now follows the CCT-1222 Confluence
+    # "Data required from GOB" table's "GOB API NOWs data item (enum)" column literally, row by row, for every
+    # shortCode the table lists - the CIMD-4634/CIMD-4372 "Result vs Required Field" additions that were kept on
+    # 2026-12-03 are dropped wherever the Confluence table's own row doesn't call for them. ABDC (no row in the
+    # table) and the TFOUT/TFOOUT/WC/DW aliases are unaffected by this pass. CLAMPS now carries only the two items
+    # its table rows list (Account Offences and Penalties, Defendant Account) - no Account Number row exists for it
+    # in the table, so none is requested; flag to the BA if that turns out to be a table omission rather than a
+    # deliberate one, since every other code's NOW needs the account number.
+    # (superseded 2026-12-03 note, kept for history: every item that table needs is added (BPOC and FIDIP rows are
+    # new); nothing is removed, except Account Date Imposed: Date Imposed comes from the offence (tech lead, BA), so
+    # every code that needs it requests Account Offences and Penalties. "Defendant Account" here is GOB's
+    # `defendant` entity (vehicle make, account notes, imposing court, parent/guardian), not the account number.)
     nows-data-items-by-short-code:
       ABDC: [Account Number, Account Balance]
-      ACF: [Account Number, Account Offences and Penalties, Account Terms to Pay, Account Balance]
-      AEC: [Account Number, Account Balance]
-      AEO: [Account Number, Account Balance, Account Terms to Pay, CT Account Bank Details, Account History]
+      ACF: [Account Number, Account Balance, Account Offences and Penalties]
+      AEC: [Account Number]
+      AEO: [Account Number, Account History]
       AEOC: [Account Number, Account Balance, Account Terms to Pay]
-      BWTD: [Account Number, Account Warrant Number, Warrant Contact Details, Days Before Release of Warrant,
-             Account Balance, Account Bail Amount, Account Offences and Penalties]
-      BWTU: [Account Number, Account Warrant Number, Warrant Contact Details, Days Before Release of Warrant,
-             Account Balance, Account Bail Amount, Account Offences and Penalties, Account Terms to Pay,
-             Defendant Account]
-      CLAMPO: [Account Number, Account Warrant Number, Warrant Contact Details, Account Balance, Account Terms to Pay,
-               Defendant Account, Account Offences and Penalties]
-      CLAMPS: [Account Number, Account Warrant Number, Warrant Contact Details, Account Balance, Defendant Account,
-               Account Offences and Penalties]
+      BWTD: [Account Number, Account Warrant Number, Account Balance, Account Offences and Penalties]
+      BWTU: [Account Number, Account Warrant Number, Account Balance, Account Bail Amount,
+             Account Offences and Penalties, Defendant Account]
+      CLAMPO: [Account Number, Account Balance, Account Offences and Penalties, Defendant Account]
+      # No "Account No." row in the table for CLAMPS: only these two items are listed. Flag to the BA before relying
+      # on this - every other code's NOW needs the account number, so this may be a gap in the table, not intentional.
+      CLAMPS: [Account Offences and Penalties, Defendant Account]
       COLLO: [Account Number, Account Balance, Account Offences and Penalties, Account Terms to Pay]
-      CW: [Account Number, Account Warrant Number, Warrant Contact Details, Days Before Release of Warrant,
-           Account Balance, Account Bail Amount, Account Offences and Penalties, Account Terms to Pay]
-      CWN: [Account Number, Account Balance, Account Bail Amount, Account Terms to Pay]
+      CW: [Account Number, Account Warrant Number, Account Offences and Penalties]
+      CWN: [Account Number, Account Balance, Account Terms to Pay]
       FIDIC: [Account Number, Account Offences and Penalties]
       FIDICT: [Account Number, Account Offences and Penalties]
       FSN: [Account Number, Account Balance]
       FTTP: [Account Number, Account Balance]
-      # CIMD-4655: the MPSO NOW (CIMD-3065) shows an offences and penalties section, which the CIMD-4372 row left out
-      MPSO: [Account Number, Account Balance, Account Offences and Penalties, Account Terms to Pay, Account History]
-      NBWT: [Account Number, Account Warrant Number, Warrant Contact Details, Days Before Release of Warrant,
-             Account Balance, Account Bail Amount, Account Offences and Penalties, Account Terms to Pay,
-             Defendant Account]
-      PGPAY: [Account Number, Account Balance, Account Offences and Penalties, Account Terms to Pay, Defendant Account]
-      PTNV: [Account Number, Account Balance, Account Offences and Penalties, Account Terms to Pay]
+      MPSO: [Account Number, Account Balance, Account Offences and Penalties]
+      NBWT: [Account Number, Account Warrant Number, Account Balance, Account Bail Amount,
+             Account Offences and Penalties, Defendant Account]
+      PGPAY: [Account Number, Account Balance, Account Offences and Penalties, Defendant Account]
+      PTNV: [Account Number, Account Balance, Account Terms to Pay]
       REGF: [Account Number, Account Balance, Account Offences and Penalties, Defendant Account]
       REM: [Account Number, Account Balance]
-      S136: [Account Number, Account Warrant Number, Warrant Contact Details, Account Balance, Account Bail Amount,
-             Account Offences and Penalties]
-      SC: [Account Number, Account Balance, Account Offences and Penalties, Account Terms to Pay]
+      S136: [Account Number, Account Warrant Number, Account Balance, Account Offences and Penalties]
+      SC: [Account Number, Account Offences and Penalties]
       SUMM: [Account Number, Account Balance, Account Offences and Penalties]
       TFOUT: [Account Balance]
       TFOOUT: [Account Balance]
-      WC: [Account Number, Account Warrant Number, Warrant Contact Details, Account Balance,
-           Account Offences and Penalties]
-      DW: [Account Number, Account Warrant Number, Warrant Contact Details, Account Balance,
-           Account Offences and Penalties]
+      WC: [Account Number, Account Warrant Number, Account Balance, Account Offences and Penalties]
+      DW: [Account Number, Account Warrant Number, Account Balance, Account Offences and Penalties]
       BPOC: [Account Number, CT Account Bank Details]
       FIDIP: [Account Number, Account Warrant Number, Account Balance, Account Offences and Penalties]
     # feature 002 research R19 (OQ-13): shortCodes marking an adjournment; an offence adjourned in a share is not sent
@@ -183,6 +181,15 @@ cp:
     adjournment-result-codes: ${ADJOURNMENT_RESULT_CODES:NEXH,ADJNN,NHMC,NHCCS}
     # CIMD-4668 (CIMD-4252): enforcement results sent with their next hearing on the share that orders them, not held back
     next-hearing-result-codes: ${NEXT_HEARING_RESULT_CODES:AEC,BWTD,SUMM,CWN}
+    # CIMD-4253/CIMD-4695 (BA ruling 2026-12-10): results[].jailDays only applies to CW and SC. The gateway contract's
+    # own description also names CWN, but CWN is an intermediary, next-hearing result (research.md F18,
+    # next-hearing-result-codes above), not a custodial one - confirmed with the BA as not taking jail days.
+    jail-days-result-codes: ${JAIL_DAYS_RESULT_CODES:CW,SC}
+    # CIMD-4695 comment 2026-12-10 (real CW payload, judicialResultPromptTypeId e88c5759-c917-41a1-8cdd-e22ecb9cf5ae):
+    # the CW duration prompt is captured as promptReference "for", value "<N> <Days|Weeks|Months|Years>" (e.g.
+    # "20 Days") - one reference, four word-group variants of the same prompt (type INT). Not yet confirmed whether SC
+    # shares the same reference; add a second entry here if reference data turns out to differ for SC.
+    jail-days-prompt-references: ${JAIL_DAYS_PROMPT_REFERENCES:for}
     # research.md R19: stale SENDING -> FAILED (INTERRUPTED), never resent
     stale-sending-threshold: ${STALE_SENDING_THRESHOLD:PT5M}
     stale-sending-sweep-interval: ${STALE_SENDING_SWEEP_INTERVAL:PT1M}

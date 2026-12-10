@@ -21,11 +21,12 @@
     "parentToPay": "N"
   },
   "enforcement": {
-    "prisonSentenceIndicator": "N"
+    "prisonSentenceIndicator": "Y"
   },
   "results": [
     {
-      "resultCode": "SC"
+      "resultCode": "SC",
+      "jailDays": 90
     },
     {
       "resultCode": "PDATE"
@@ -37,13 +38,7 @@
         "name": "Account Number"
       },
       {
-        "name": "Account Balance"
-      },
-      {
         "name": "Account Offences and Penalties"
-      },
-      {
-        "name": "Account Terms to Pay"
       }
     ]
   }

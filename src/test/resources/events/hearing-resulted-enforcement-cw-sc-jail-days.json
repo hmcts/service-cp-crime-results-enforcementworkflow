@@ -1,0 +1,177 @@
+{
+  "hearing": {
+    "id": "24186c7d-3aae-4797-bff1-bbb8138e2b31",
+    "jurisdictionType": "MAGISTRATES",
+    "courtCentre": {
+      "id": "f8254db1-1683-483e-afb3-b87fde5a0a26",
+      "name": "Lavender Hill Magistrates' Court",
+      "roomId": "9e4932f7-97b2-3010-b942-ddd2624e4dd8",
+      "roomName": "Courtroom 01",
+      "address": {
+        "address1": "176A Lavender Hill",
+        "address2": "London",
+        "postcode": "SW11 1JU"
+      },
+      "code": "B01LY00",
+      "lja": {
+        "ljaCode": "2577",
+        "ljaName": "South West London Magistrates' Court"
+      }
+    },
+    "hearingLanguage": "ENGLISH",
+    "prosecutionCases": [
+      {
+        "id": "3fe984c3-e121-4fbe-a6a0-711de3eb3a6c",
+        "prosecutionCaseIdentifier": {
+          "prosecutionAuthorityId": "400f05ce-3357-4f8a-84e5-ced86c376660",
+          "prosecutionAuthorityCode": "ENFORC",
+          "prosecutionAuthorityOUCode": "GAPGD00",
+          "caseURN": "ENF3555822"
+        },
+        "originatingOrganisation": "GAPGD00",
+        "initiationCode": "O",
+        "caseStatus": "ACTIVE",
+        "breachProceedingsPending": false,
+        "appealProceedingsPending": false,
+        "defendants": [
+          {
+            "id": "64d55dd1-2c38-4697-8320-dc35fe616aba",
+            "prosecutionCaseId": "3fe984c3-e121-4fbe-a6a0-711de3eb3a6c",
+            "masterDefendantId": "64d55dd1-2c38-4697-8320-dc35fe616aba",
+            "prosecutionAuthorityReference": "LIB3555822",
+            "offences": [
+              {
+                "id": "1e866ebf-09cf-42a7-9a94-86af56d7e7e6",
+                "offenceCode": "PC02520",
+                "offenceTitle": "Application for an account freezing order",
+                "wording": "Application for an account freezing order",
+                "orderIndex": 0,
+                "judicialResults": [
+                  {
+                    "orderedHearingId": "24186c7d-3aae-4797-bff1-bbb8138e2b31",
+                    "label": "Warrant of commitment in default of payment",
+                    "resultDefinitionGroup": "Enforcement",
+                    "cjsCode": "1510",
+                    "category": "FINAL",
+                    "isAdjournmentResult": false,
+                    "isConvictedResult": false,
+                    "isFinancialResult": false,
+                    "orderedDate": "2026-05-03",
+                    "lastSharedDateTime": "2026-05-03",
+                    "resultText": "CW - Warrant of commitment in default of payment\nCommitted to Prison for 20 Days in default of payment of £1000.00.",
+                    "judicialResultId": "f56c89d0-1616-4d66-84e2-dafe0a6d4092",
+                    "judicialResultTypeId": "${definitionId.CW}",
+                    "judicialResultPrompts": [
+                      {
+                        "judicialResultPromptTypeId": "e8a39126-ac34-4689-9945-8427b9f7244f",
+                        "label": "Committed to",
+                        "promptReference": "committedTo",
+                        "promptSequence": 100,
+                        "type": "FIXL",
+                        "value": "Prison"
+                      },
+                      {
+                        "judicialResultPromptTypeId": "e88c5759-c917-41a1-8cdd-e22ecb9cf5ae",
+                        "label": "For",
+                        "promptReference": "for",
+                        "promptSequence": 200,
+                        "durationSequence": 1,
+                        "type": "INT",
+                        "value": "20 Days"
+                      },
+                      {
+                        "judicialResultPromptTypeId": "1627acd9-600f-4170-b5bd-331d2a49fc0b",
+                        "label": "In default of payment of",
+                        "promptReference": "inDefaultOfPaymentOf",
+                        "promptSequence": 400,
+                        "type": "CURR",
+                        "value": "£1000.00"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "id": "2a866ebf-09cf-42a7-9a94-86af56d7e7e7",
+                "offenceCode": "PC02521",
+                "offenceTitle": "Failure to pay a confiscation order",
+                "wording": "Failure to pay a confiscation order",
+                "orderIndex": 1,
+                "judicialResults": [
+                  {
+                    "orderedHearingId": "24186c7d-3aae-4797-bff1-bbb8138e2b31",
+                    "label": "Suspended committal",
+                    "resultDefinitionGroup": "Enforcement",
+                    "cjsCode": "4028",
+                    "category": "FINAL",
+                    "isAdjournmentResult": false,
+                    "isConvictedResult": false,
+                    "isFinancialResult": false,
+                    "orderedDate": "2026-05-03",
+                    "lastSharedDateTime": "2026-05-03",
+                    "resultText": "SC - Suspended committal\nCommitted to Prison for 5 Months, suspended.",
+                    "judicialResultId": "a56c89d0-1616-4d66-84e2-dafe0a6d4093",
+                    "judicialResultTypeId": "${definitionId.SC}",
+                    "judicialResultPrompts": [
+                      {
+                        "judicialResultPromptTypeId": "e8a39126-ac34-4689-9945-8427b9f7244f",
+                        "label": "Committed to",
+                        "promptReference": "committedTo",
+                        "promptSequence": 100,
+                        "type": "FIXL",
+                        "value": "Prison"
+                      },
+                      {
+                        "judicialResultPromptTypeId": "e88c5759-c917-41a1-8cdd-e22ecb9cf5ae",
+                        "label": "For",
+                        "promptReference": "for",
+                        "promptSequence": 200,
+                        "durationSequence": 1,
+                        "type": "INT",
+                        "value": "5 Months"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ],
+            "personDefendant": {
+              "personDetails": {
+                "title": "MR",
+                "firstName": "Chaya",
+                "lastName": "Bernhard",
+                "dateOfBirth": "1985-06-15",
+                "address": {
+                  "address1": "Flat - 25 A",
+                  "address2": "56347 Stoltenberg Plaza",
+                  "postcode": "SW1A 1AA"
+                },
+                "contact": {}
+              }
+            },
+            "croNumber": "CRO000000Z",
+            "pncId": "PNC000000Z"
+          }
+        ]
+      }
+    ],
+    "type": {
+      "id": "4a0e892d-c0c5-3c51-95b8-704d8c781776",
+      "description": "First hearing",
+      "code": "FHG"
+    },
+    "isBoxHearing": false,
+    "hearingDays": [
+      {
+        "courtCentreId": "f8254db1-1683-483e-afb3-b87fde5a0a26",
+        "courtRoomId": "9e4932f7-97b2-3010-b942-ddd2624e4dd8",
+        "sittingDay": "2026-05-03T10:00:00.000Z",
+        "listingSequence": 0,
+        "listedDurationMinutes": 20
+      }
+    ]
+  },
+  "isReshare": false,
+  "sharedTime": "2026-05-03T11:01:51.756Z",
+  "hearingDay": "2026-05-03"
+}

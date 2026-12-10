@@ -1,6 +1,8 @@
 # Feature 004 (CIMD-4251) T012: clearly fake payment terms prompt references and values for the scenario tests, so they
 # do not depend on CP reference data. The real CP references and formats are in application.yaml (spec OQ-1, resolved)
 # and are tested by PaymentTermsApplicationConfigIntegrationTest. Never put real values here.
+# jail-days-prompt-references is not overridden here (CIMD-4695/CIMD-4253): "for" is the real, BA-confirmed CP
+# reference (2026-12-10), so the scenario tests use application.yaml's own default rather than a fake value.
 cp:
   hearing-result:
     payment-terms:

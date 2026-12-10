@@ -28,6 +28,8 @@ class HearingResultPropertiesTest {
             assertThat(properties.getNowsDataItemsByShortCode()).isEmpty();
             assertThat(properties.getStaleSendingThreshold()).isEqualTo(Duration.ofMinutes(5));
             assertThat(properties.getStaleSendingSweepInterval()).isEqualTo(Duration.ofMinutes(1));
+            assertThat(properties.getJailDaysResultCodes()).containsExactly("CW", "SC");
+            assertThat(properties.getJailDaysPromptReferences()).isEmpty();
         });
     }
 

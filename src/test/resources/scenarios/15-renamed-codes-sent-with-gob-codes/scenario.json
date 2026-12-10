@@ -1,5 +1,5 @@
 {
-  "description": "TFOUT and WWDN reach GOB as TFOOUT and WDN (US1 scenario 4, FR-008); the NOWS items are looked up by the CP code: TFOUT asks for its CIMD-4372 row (Account Balance), WWDN has no row (CIMD-4634)",
+  "description": "TFOUT and WWDN reach GOB as TFOOUT and WDN (US1 scenario 4, FR-008); the NOWS items are looked up by the CP code: TFOUT asks for its Confluence \"Data required from GOB\" table row (Account Balance), WWDN has no row",
   "event": "events/hearing-resulted-enforcement.json",
   "referenceData": {
     "11111111-1111-1111-1111-111111111111": "TFOUT",

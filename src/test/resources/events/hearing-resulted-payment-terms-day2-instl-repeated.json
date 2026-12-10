@@ -58,7 +58,17 @@
                     "judicialResultTypeId": "11111111-1111-1111-1111-111111111111",
                     "label": "Collection order SC",
                     "orderedDate": "2026-05-03",
-                    "judicialResultPrompts": []
+                    "judicialResultPrompts": [
+                      {
+                        "judicialResultPromptTypeId": "e88c5759-c917-41a1-8cdd-e22ecb9cf5ae",
+                        "label": "For",
+                        "promptReference": "for",
+                        "promptSequence": 200,
+                        "durationSequence": 1,
+                        "type": "INT",
+                        "value": "90 Days"
+                      }
+                    ]
                   },
                   {
                     "orderedHearingId": "04180ff1-99b0-40b7-9929-ca05bdc767d8",
