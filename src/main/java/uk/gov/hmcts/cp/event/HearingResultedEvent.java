@@ -60,7 +60,28 @@ public record HearingResultedEvent(Hearing hearing, Boolean isReshare, Instant s
     @JsonIgnoreProperties(ignoreUnknown = true)
     public record Defendant(UUID id, UUID masterDefendantId, String prosecutionAuthorityReference,
                             PersonDefendant personDefendant, LegalEntityDefendant legalEntityDefendant,
-                            List<JudicialResult> defendantCaseJudicialResults, List<Offence> offences) {
+                            List<JudicialResult> defendantCaseJudicialResults, List<Offence> offences,
+                            List<AssociatedPerson> associatedPersons) {
+
+        /** A defendant without associated persons (no parent / guardian recorded). */
+        public Defendant(final UUID id, final UUID masterDefendantId, final String prosecutionAuthorityReference,
+                         final PersonDefendant personDefendant, final LegalEntityDefendant legalEntityDefendant,
+                         final List<JudicialResult> defendantCaseJudicialResults, final List<Offence> offences) {
+            this(id, masterDefendantId, prosecutionAuthorityReference, personDefendant, legalEntityDefendant,
+                    defendantCaseJudicialResults, offences, null);
+        }
+    }
+
+    /**
+     * A person recorded against the defendant (core {@code associatedPerson}), such as a youth defendant's parent or
+     * guardian (CIMD-4250). {@code role} is free text in CP ({@code PARENT}, {@code PARENTGUARDIAN}, {@code ParentGuardian}...).
+     */
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public record AssociatedPerson(AssociatedPersonDetails person, String role) {
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public record AssociatedPersonDetails(String title, String firstName, String middleName, String lastName, Address address) {
     }
 
     @JsonIgnoreProperties(ignoreUnknown = true)

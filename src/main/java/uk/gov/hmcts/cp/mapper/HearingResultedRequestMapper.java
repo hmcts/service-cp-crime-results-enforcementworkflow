@@ -29,6 +29,8 @@ import java.util.Optional;
  *       terms result, omitted with none (AC2), and the share is unsendable when the block cannot be built.</li>
  *   <li>{@code enforcement.nextHearingDate} and {@code nextHearingCourtCode} come from {@link NextHearingMapper}
  *       (CIMD-4668): sent with an enforcement next-hearing result (AEC, BWTD, SUMM, CWN).</li>
+ *   <li>{@code parentGuardianDetails} comes from {@link ParentGuardianMapper} (CIMD-4250, CIMD-4746): sent when a parent or
+ *       guardian is recorded against the defendant, omitted otherwise.</li>
  * </ul>
  */
 @Component
@@ -46,6 +48,7 @@ public class HearingResultedRequestMapper {
     private final PaymentTermsMapper paymentTermsMapper;
     private final CourtHearingLocationResolver courtHearingLocationResolver;
     private final NextHearingMapper nextHearingMapper;
+    private final ParentGuardianMapper parentGuardianMapper;
 
     public MappingResult map(final HearingResultedEvent event, final SelectionResult.Selected selection,
                              final ResolvedCodes codes, final Optional<NowsDataRequest> nowsDataRequest) {
@@ -91,6 +94,7 @@ public class HearingResultedRequestMapper {
                 .defendantDetails(defendantDetails(defendant))
                 .enforcement(nextHearingMapper.apply(
                         new EnforcementDetails().prisonSentenceIndicator(EnforcementDetails.PrisonSentenceIndicatorEnum.N), codes));
+        parentGuardianMapper.map(defendant).ifPresent(request::parentGuardianDetails);
         codes.gobCodes().forEach(code -> request.addResultsItem(new HearingResult().resultCode(code)));
         nowsDataRequest.ifPresent(request::nowsDataRequest);
         return request;
