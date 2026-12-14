@@ -27,6 +27,7 @@ import uk.gov.hmcts.cp.openapi.model.NowsDataRequest;
 import uk.gov.hmcts.cp.openapi.model.NowsDataItemRequest;
 import uk.gov.hmcts.cp.openapi.model.NowsDataItemName;
 import uk.gov.hmcts.cp.openapi.model.HearingResult;
+import uk.gov.hmcts.cp.openapi.model.PaymentTerms;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -57,15 +58,32 @@ class HearingResultedRequestMapperTest {
     }
 
     @Test
-    void parent_guardian_recorded_against_the_defendant_should_be_sent_and_valid_against_the_libra_contract() {
+    void parent_guardian_of_a_youth_with_parent_to_pay_y_should_be_sent_and_valid_against_the_libra_contract() {
         // CIMD-4746: the youth defendant's parent/guardian (associatedPersons, as Results sends it) reaches GOB
-        final HearingResultedRequest request = mapped(Fixtures.event("hearing-resulted-payment-terms-pgpay-parent-guardian.json"));
+        final HearingResultedRequest request = mappedWithPaymentTerms(
+                Fixtures.event("hearing-resulted-payment-terms-pgpay-parent-guardian.json"), "Yes");
 
+        assertThat(request.getPaymentTerms().getParentToPay()).isEqualTo(PaymentTerms.ParentToPayEnum.Y);
         final JsonNode actual = PayloadJson.MAPPER.readTree(PayloadJson.MAPPER.writeValueAsString(request)).get("parentGuardianDetails");
         final JsonNode expected = PayloadJson.MAPPER.readTree(
                 Fixtures.json("scenarios/61-parent-guardian-sent-with-parent-to-pay/expected-request.json")).get("parentGuardianDetails");
         assertThat(actual).isEqualTo(expected);
         assertThat(LibraContract.hearingResultedRequestViolations(PayloadJson.MAPPER.writeValueAsString(request))).isEmpty();
+    }
+
+    @Test
+    void parent_guardian_should_not_be_sent_when_parent_to_pay_is_n() {
+        // CIMD-4746 QA comment 2026-12-11: SC + PTFOR, parentToPay N, youth defendant with a parent/guardian recorded
+        final HearingResultedRequest request = mappedWithPaymentTerms(
+                Fixtures.event("hearing-resulted-payment-terms-pgpay-parent-guardian.json"), "No");
+
+        assertThat(request.getPaymentTerms().getParentToPay()).isEqualTo(PaymentTerms.ParentToPayEnum.N);
+        assertThat(request.getParentGuardianDetails()).isNull();
+    }
+
+    @Test
+    void parent_guardian_should_not_be_sent_without_payment_terms() {
+        assertThat(mapped(Fixtures.event("hearing-resulted-payment-terms-pgpay-parent-guardian.json")).getParentGuardianDetails()).isNull();
     }
 
     @Test
@@ -261,6 +279,8 @@ class HearingResultedRequestMapperTest {
         properties.getPrompts().setPayByDate(List.of("test-pay-by-date"));
         properties.getPrompts().setPaymentCardRequired(List.of("test-payment-card-required"));
         properties.getPrompts().setParentGuardianToPay(List.of("test-parent-guardian-to-pay"));
+        properties.setYesValues(List.of("Yes"));
+        properties.setNoValues(List.of("No"));
         final ResolvedCodes codes = ResolvedCodes.fromResults(List.of(new ResolvedResult(null, UUID.randomUUID(), UUID.randomUUID(),
                 "PDATE", "PDATE", false, LocalDate.of(2026, 5, 3),
                 List.of(new HearingResultedEvent.JudicialResultPrompt("test-pay-by-date", "pay by", "2031-05-16")))), List.of());
@@ -442,6 +462,26 @@ class HearingResultedRequestMapperTest {
 
     private static HearingResultedRequest mapped(final HearingResultedEvent event) {
         final MappingResult result = mapper().map(event, select(event), SC_AND_WC, Optional.empty());
+        assertThat(result).isInstanceOf(MappingResult.Mapped.class);
+        return ((MappingResult.Mapped) result).request();
+    }
+
+    /** A PDATE payment terms result whose parent-or-guardian-to-pay prompt is {@code parentToPay} ("Yes" / "No"). */
+    private static HearingResultedRequest mappedWithPaymentTerms(final HearingResultedEvent event, final String parentToPay) {
+        final PaymentTermsProperties properties = new PaymentTermsProperties();
+        properties.getPrompts().setPayByDate(List.of("test-pay-by-date"));
+        properties.getPrompts().setPaymentCardRequired(List.of("test-payment-card-required"));
+        properties.getPrompts().setParentGuardianToPay(List.of("test-parent-guardian-to-pay"));
+        properties.setYesValues(List.of("Yes"));
+        properties.setNoValues(List.of("No"));
+        final ResolvedCodes codes = ResolvedCodes.fromResults(List.of(new ResolvedResult(null, UUID.randomUUID(), UUID.randomUUID(),
+                "PDATE", "PDATE", false, LocalDate.of(2026, 5, 3),
+                List.of(new HearingResultedEvent.JudicialResultPrompt("test-pay-by-date", "pay by", "2031-05-16"),
+                        new HearingResultedEvent.JudicialResultPrompt("test-parent-guardian-to-pay", "parent to pay", parentToPay)))),
+                List.of());
+        final MappingResult result = new HearingResultedRequestMapper(new PaymentTermsMapper(properties, new PaymentValueParser(properties)),
+                noCourtroomMapping(), new NextHearingMapper(), new ParentGuardianMapper(), noJailDays())
+                .map(event, select(event), codes, Optional.empty());
         assertThat(result).isInstanceOf(MappingResult.Mapped.class);
         return ((MappingResult.Mapped) result).request();
     }

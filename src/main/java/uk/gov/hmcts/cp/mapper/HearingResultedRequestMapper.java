@@ -31,8 +31,9 @@ import java.util.Optional;
  *       terms result, omitted with none (AC2), and the share is unsendable when the block cannot be built.</li>
  *   <li>{@code enforcement.nextHearingDate} and {@code nextHearingCourtCode} come from {@link NextHearingMapper}
  *       (CIMD-4668): sent with an enforcement next-hearing result (AEC, BWTD, SUMM, CWN).</li>
- *   <li>{@code parentGuardianDetails} comes from {@link ParentGuardianMapper} (CIMD-4250, CIMD-4746): sent when a parent or
- *       guardian is recorded against the defendant, omitted otherwise.</li>
+ *   <li>{@code parentGuardianDetails} comes from {@link ParentGuardianMapper} (CIMD-4250, CIMD-4746): sent only when
+ *       {@code paymentTerms.parentToPay} is Y, CP flags the defendant {@code isYouth} and a parent or guardian is recorded against them;
+ *       omitted otherwise.</li>
  *   <li>{@code results[].jailDays} and {@code enforcement.prisonSentenceIndicator} come from {@link JailDaysResolver}
  *       (CIMD-4695, CIMD-4253): "Y" and a CW or SC result's captured duration converted to days when either is
  *       present, "N" otherwise; the share is unsendable when a CW/SC result's duration cannot be read (AC7).</li>
@@ -95,8 +96,13 @@ public class HearingResultedRequestMapper {
                                           final Map<String, BigDecimal> jailDaysByCode) {
         return switch (paymentTermsMapper.map(codes)) {
             case PaymentTermsOutcome.Unsendable unsendable -> failed(unsendable.reason(), unsendable.detail());
-            case PaymentTermsOutcome.Block block -> new MappingResult.Mapped(build(event, caseUrn, courtHearingLocation, defendant,
-                    codes, nowsDataRequest, jailDaysByCode).paymentTerms(block.block()));
+            case PaymentTermsOutcome.Block block -> {
+                final HearingResultedRequest request = build(event, caseUrn, courtHearingLocation, defendant, codes, nowsDataRequest,
+                        jailDaysByCode).paymentTerms(block.block());
+                // CIMD-4746: only a youth's parent or guardian who is to pay
+                parentGuardianMapper.map(defendant, block.block()).ifPresent(request::parentGuardianDetails);
+                yield new MappingResult.Mapped(request);
+            }
             case PaymentTermsOutcome.None _ -> new MappingResult.Mapped(
                     build(event, caseUrn, courtHearingLocation, defendant, codes, nowsDataRequest, jailDaysByCode));
         };
@@ -114,7 +120,6 @@ public class HearingResultedRequestMapper {
                         jailDaysResolver.includesPrisonSentence(codes)
                                 ? EnforcementDetails.PrisonSentenceIndicatorEnum.Y : EnforcementDetails.PrisonSentenceIndicatorEnum.N),
                         codes));
-        parentGuardianMapper.map(defendant).ifPresent(request::parentGuardianDetails);
         codes.gobCodes().forEach(code -> request.addResultsItem(
                 new HearingResult().resultCode(code).jailDays(jailDaysByCode.get(code))));
         nowsDataRequest.ifPresent(request::nowsDataRequest);
