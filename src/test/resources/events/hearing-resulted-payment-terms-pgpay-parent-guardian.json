@@ -38,6 +38,7 @@
             "prosecutionCaseId": "861aaa70-f142-469d-a7db-9af395347dd5",
             "numberOfPreviousConvictionsCited": 1,
             "prosecutionAuthorityReference": "1234567890",
+            "isYouth": true,
             "offences": [
               {
                 "id": "4fe6e23d-e020-4053-8347-c0aa5a39af97",
@@ -128,7 +129,7 @@
                 "firstName": "Edward",
                 "middleName": "John",
                 "lastName": "Harrison",
-                "dateOfBirth": "2002-01-10",
+                "dateOfBirth": "2010-01-10",
                 "nationalityId": "2c2ef05b-6819-44ea-aa5d-c46247ed44c2",
                 "nationalityCode": "GBR",
                 "nationalityDescription": "United Kingdom",

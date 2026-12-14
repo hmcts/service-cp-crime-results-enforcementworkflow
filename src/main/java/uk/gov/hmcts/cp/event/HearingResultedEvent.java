@@ -61,14 +61,25 @@ public record HearingResultedEvent(Hearing hearing, Boolean isReshare, Instant s
     public record Defendant(UUID id, UUID masterDefendantId, String prosecutionAuthorityReference,
                             PersonDefendant personDefendant, LegalEntityDefendant legalEntityDefendant,
                             List<JudicialResult> defendantCaseJudicialResults, List<Offence> offences,
-                            List<AssociatedPerson> associatedPersons) {
+                            List<AssociatedPerson> associatedPersons,
+                            // CP's own youth flag (core defendant isYouth); only true counts as a youth, absent or false does not (CIMD-4746)
+                            @JsonProperty("isYouth") Boolean youth) {
 
-        /** A defendant without associated persons (no parent / guardian recorded). */
+        /** A defendant without associated persons (no parent / guardian recorded) and no youth flag. */
         public Defendant(final UUID id, final UUID masterDefendantId, final String prosecutionAuthorityReference,
                          final PersonDefendant personDefendant, final LegalEntityDefendant legalEntityDefendant,
                          final List<JudicialResult> defendantCaseJudicialResults, final List<Offence> offences) {
             this(id, masterDefendantId, prosecutionAuthorityReference, personDefendant, legalEntityDefendant,
-                    defendantCaseJudicialResults, offences, null);
+                    defendantCaseJudicialResults, offences, null, null);
+        }
+
+        /** A defendant with associated persons and no youth flag. */
+        public Defendant(final UUID id, final UUID masterDefendantId, final String prosecutionAuthorityReference,
+                         final PersonDefendant personDefendant, final LegalEntityDefendant legalEntityDefendant,
+                         final List<JudicialResult> defendantCaseJudicialResults, final List<Offence> offences,
+                         final List<AssociatedPerson> associatedPersons) {
+            this(id, masterDefendantId, prosecutionAuthorityReference, personDefendant, legalEntityDefendant,
+                    defendantCaseJudicialResults, offences, associatedPersons, null);
         }
     }
 

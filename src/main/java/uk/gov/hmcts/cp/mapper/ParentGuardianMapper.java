@@ -7,6 +7,7 @@ import uk.gov.hmcts.cp.event.HearingResultedEvent.AssociatedPerson;
 import uk.gov.hmcts.cp.event.HearingResultedEvent.AssociatedPersonDetails;
 import uk.gov.hmcts.cp.event.HearingResultedEvent.Defendant;
 import uk.gov.hmcts.cp.openapi.model.ParentGuardianDetails;
+import uk.gov.hmcts.cp.openapi.model.PaymentTerms;
 
 import java.util.List;
 import java.util.Locale;
@@ -29,7 +30,9 @@ import java.util.stream.Stream;
  *   <li>the name, and address line 1 with it, are mandatory in the block (AC3, Success criteria): when either is missing
  *       the block is left out and a warning logged, so the share still reaches GOB.</li>
  * </ul>
- * The block is sent whether or not {@code paymentTerms.parentToPay} is Y (the story keys it on the record, not the flag).
+ * The block is sent only when {@code paymentTerms.parentToPay} is Y and CP flags the defendant {@code isYouth}
+ * (CIMD-4746 QA, 2026-12-11; agreed with QA and the Tech Lead 2026-12-14: the flag only, the date of birth is not compared):
+ * {@link #map(Defendant, PaymentTerms)}.
  * Names and addresses are never logged.
  */
 @Slf4j
@@ -42,6 +45,16 @@ public class ParentGuardianMapper {
     private static final int ADDRESS_MAX = 35;
     private static final int POSTCODE_MAX = 8;
 
+    /**
+     * The block GOB gets for this share: the parent or guardian, only when the payment terms say the parent or guardian
+     * pays ({@code parentToPay} Y) and CP flags the defendant {@code isYouth}; empty otherwise (a missing flag is not a youth).
+     */
+    public Optional<ParentGuardianDetails> map(final Defendant defendant, final PaymentTerms paymentTerms) {
+        final boolean parentToPay = paymentTerms != null && paymentTerms.getParentToPay() == PaymentTerms.ParentToPayEnum.Y;
+        return parentToPay && Boolean.TRUE.equals(defendant.youth()) ? map(defendant) : Optional.empty();
+    }
+
+    /** The parent or guardian recorded against the defendant, whatever the payment terms (the block's content rules). */
     public Optional<ParentGuardianDetails> map(final Defendant defendant) {
         final Optional<AssociatedPersonDetails> parentGuardian = Optional.ofNullable(defendant.associatedPersons())
                 .orElse(List.of()).stream()

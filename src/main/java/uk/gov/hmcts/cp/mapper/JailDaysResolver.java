@@ -32,6 +32,8 @@ public class JailDaysResolver {
 
     private static final Pattern DURATION = Pattern.compile("\\s*(-?\\d+)\\s*([A-Za-z]*)\\s*");
     private static final BigDecimal MAX_JAIL_DAYS = BigDecimal.valueOf(99_999);
+    /** One duration per result (CIMD-4253 AC4/AC5): more than one distinct captured value is a conflict. */
+    private static final int MAX_CAPTURED_DURATIONS = 1;
     /** Days per unit (CIMD-4253 AC4/AC5); a bare number (no unit word) is itself a day count. */
     private static final Map<String, Integer> DAYS_PER_UNIT = Map.ofEntries(
             Map.entry("", 1), Map.entry("d", 1), Map.entry("day", 1), Map.entry("days", 1),
@@ -79,7 +81,7 @@ public class JailDaysResolver {
         final JailDaysOutcome outcome;
         if (captured.isEmpty()) {
             outcome = unsendable(MappingFailureReason.JAIL_DAYS_MISSING, code, "jail days prompt missing");
-        } else if (captured.size() > 1) {
+        } else if (captured.size() > MAX_CAPTURED_DURATIONS) {
             outcome = unsendable(MappingFailureReason.JAIL_DAYS_CONFLICTING, code, "jail days captured with different values");
         } else {
             outcome = parse(code, captured.getFirst());
@@ -90,9 +92,7 @@ public class JailDaysResolver {
     private JailDaysOutcome parse(final String code, final String value) {
         final Matcher matcher = DURATION.matcher(value);
         final JailDaysOutcome outcome;
-        if (!matcher.matches()) {
-            outcome = unsendable(MappingFailureReason.JAIL_DAYS_UNREADABLE, code, "jail days not a recognised duration");
-        } else {
+        if (matcher.matches()) {
             final Integer daysPerUnit = DAYS_PER_UNIT.get(matcher.group(2).toLowerCase(Locale.ROOT));
             if (daysPerUnit == null) {
                 outcome = unsendable(MappingFailureReason.JAIL_DAYS_UNREADABLE, code, "jail days unit not recognised");
@@ -107,6 +107,8 @@ public class JailDaysResolver {
                             : new JailDaysOutcome.Resolved(Map.of(code, days));
                 }
             }
+        } else {
+            outcome = unsendable(MappingFailureReason.JAIL_DAYS_UNREADABLE, code, "jail days not a recognised duration");
         }
         return outcome;
     }
