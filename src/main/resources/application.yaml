@@ -181,6 +181,12 @@ cp:
     adjournment-result-codes: ${ADJOURNMENT_RESULT_CODES:NEXH,ADJNN,NHMC,NHCCS}
     # CIMD-4668 (CIMD-4252): enforcement results sent with their next hearing on the share that orders them, not held back
     next-hearing-result-codes: ${NEXT_HEARING_RESULT_CODES:AEC,BWTD,SUMM,CWN}
+    # CIMD-4668 (real BWTD payload, 2026-12-16): a next hearing result without a nextHearing object (BWTD) holds its
+    # hearing in its own prompts - HDATE (DATE, dd/MM/yyyy), hCHOUSEOrganisationName (courthouse name) and HCROOM
+    # (courtroom name). The court code is found in reference data by those names.
+    next-hearing-date-prompt-references: ${NEXT_HEARING_DATE_PROMPT_REFERENCES:HDATE}
+    next-hearing-courthouse-prompt-references: ${NEXT_HEARING_COURTHOUSE_PROMPT_REFERENCES:hCHOUSEOrganisationName}
+    next-hearing-courtroom-prompt-references: ${NEXT_HEARING_COURTROOM_PROMPT_REFERENCES:HCROOM}
     # CIMD-4253/CIMD-4695 (BA ruling 2026-12-10): results[].jailDays only applies to CW and SC. The gateway contract's
     # own description also names CWN, but CWN is an intermediary, next-hearing result (research.md F18,
     # next-hearing-result-codes above), not a custodial one - confirmed with the BA as not taking jail days.

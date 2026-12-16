@@ -13,6 +13,7 @@ import uk.gov.hmcts.cp.diagnostics.TempPayloadLog;
 
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -34,6 +35,8 @@ import java.util.concurrent.ConcurrentHashMap;
 @Component
 public class ReferenceDataClient {
 
+    private static final String ACCEPT_HEADER = "Accept";
+    private static final String CJSCPPUID_HEADER = "CJSCPPUID";
     /* default */ static final String RESULT_DEFINITION_PATH = "/referencedata-query-api/query/api/rest/referencedata/result-definitions/{id}";
     private static final String ACCEPT_RESULT_DEFINITION = "application/vnd.referencedata.get-result-definition+json";
     /* default */ static final String ENFORCEMENT_AREA_PATH = "/referencedata-query-api/query/api/rest/referencedata/enforcement-area";
@@ -44,11 +47,16 @@ public class ReferenceDataClient {
     /* default */ static final String COURTROOM_MAPPINGS_PATH = "/referencedata-query-api/query/api/rest/referencedata/police-opt-courtroom-mappings";
     private static final String ACCEPT_COURTROOM_OU_CODE = "application/vnd.referencedata.query.get.police-opt-courtroom-ou-courtroom-code+json";
 
+    /* default */ static final String COURTROOMS_PATH = "/referencedata-query-api/query/api/rest/referencedata/courtrooms";
+    private static final String ACCEPT_COURT_CENTRE_BY_NAME = "application/vnd.referencedata.ou.courtrooms.ou-courtroom-name+json";
+    private static final String ACCEPT_COURT_CENTRE_ROOMS = "application/vnd.referencedata.ou-courtrooms+json";
+
     private final RestClient restClient;
     private final String cjscppuid;
     // TEMP DIAGNOSTICS: kept only to log the url on failures
     private final String baseUrl;
     private final Map<CacheKey, Optional<String>> cache = new ConcurrentHashMap<>();
+    private final Map<String, CourtCentre> courtCentres = new ConcurrentHashMap<>();
 
     public ReferenceDataClient(@Qualifier("referenceDataRestClientBuilder") final RestClient.Builder restClientBuilder,
                                final ClientProperties properties) {
@@ -91,8 +99,8 @@ public class ReferenceDataClient {
         try {
             final EnforcementArea area = restClient.get()
                     .uri(uri -> uri.path(ENFORCEMENT_AREA_PATH).queryParam(parameter, "{value}").build(value))
-                    .header("Accept", ACCEPT_ENFORCEMENT_AREA)
-                    .header("CJSCPPUID", cjscppuid)
+                    .header(ACCEPT_HEADER, ACCEPT_ENFORCEMENT_AREA)
+                    .header(CJSCPPUID_HEADER, cjscppuid)
                     .retrieve()
                     .body(EnforcementArea.class);
             code = Optional.ofNullable(area).map(EnforcementArea::accountDivisionCode);
@@ -119,8 +127,8 @@ public class ReferenceDataClient {
         try {
             final CourtroomOuCodes codes = restClient.get()
                     .uri(uri -> uri.path(COURTROOM_MAPPINGS_PATH).queryParam("courtRoomUuid", courtRoomId).build())
-                    .header("Accept", ACCEPT_COURTROOM_OU_CODE)
-                    .header("CJSCPPUID", cjscppuid)
+                    .header(ACCEPT_HEADER, ACCEPT_COURTROOM_OU_CODE)
+                    .header(CJSCPPUID_HEADER, cjscppuid)
                     .retrieve()
                     .body(CourtroomOuCodes.class);
             ouCode = Optional.ofNullable(codes).map(CourtroomOuCodes::ouCourtRoomCodes)
@@ -136,9 +144,73 @@ public class ReferenceDataClient {
         return ouCode;
     }
 
-    /** Drops every cached shortCode. Used by the scenario integration tests, and the hook for T081's scheduled refresh. */
+    /**
+     * The court centre (organisation unit) with this courthouse name, and its courtrooms (CIMD-4668: a warrant result such as
+     * BWTD holds its next hearing's courthouse as a name prompt only). The name is matched as CP's hearing context does
+     * ({@code CourtHouseReverseLookup.getCourtCentreByName}): exactly, ignoring case, against reference data's
+     * {@code oucodeL3Name}. Found centres are cached per name; an unknown name (404) is not, so one added later is found.
+     *
+     * @throws ReferenceDataUnavailableException when reference data fails or can't be reached
+     */
+    public Optional<CourtCentre> findCourtCentreByName(final String courthouseName) {
+        final String key = courthouseName.strip().toLowerCase(Locale.ROOT);
+        final CourtCentre cached = courtCentres.get(key);
+        final Optional<CourtCentre> centre = cached != null ? Optional.of(cached) : fetchCourtCentre(courthouseName.strip());
+        centre.ifPresent(found -> courtCentres.putIfAbsent(key, found));
+        return centre;
+    }
+
+    /** Drops every cached shortCode and court centre. Used by the scenario integration tests, and the hook for T081's scheduled refresh. */
     public void clearCache() {
         cache.clear();
+        courtCentres.clear();
+    }
+
+    private Optional<CourtCentre> fetchCourtCentre(final String courthouseName) {
+        Optional<CourtCentre> centre;
+        try {
+            final CourtCentreUnit unit = restClient.get()
+                    .uri(uri -> uri.path(COURTROOMS_PATH).queryParam("ouCourtRoomName", "{name}").build(courthouseName))
+                    .header(ACCEPT_HEADER, ACCEPT_COURT_CENTRE_BY_NAME)
+                    .header(CJSCPPUID_HEADER, cjscppuid)
+                    .retrieve()
+                    .body(CourtCentreUnit.class);
+            centre = Optional.ofNullable(unit).filter(found -> found.id() != null && found.oucode() != null && !found.oucode().isBlank())
+                    .map(found -> new CourtCentre(found.id(), found.oucode(), courtroomsOf(found.id())));
+        } catch (HttpClientErrorException.NotFound e) {
+            log.info("No court centre in reference data for the next hearing's courthouse name");
+            centre = Optional.empty();
+        } catch (RestClientException e) {
+            log.warn("Court centre lookup by courthouse name failed ({})", e.getClass().getSimpleName());
+            throw new ReferenceDataUnavailableException("Court centre lookup by courthouse name failed: " + e.getClass().getSimpleName(), e);
+        }
+        return centre;
+    }
+
+    // the court centre's own courtrooms; a centre reference data lists without rooms (404) has none
+    private List<Courtroom> courtroomsOf(final UUID courtCentreId) {
+        List<Courtroom> rooms;
+        try {
+            final CourtCentreUnits units = restClient.get()
+                    .uri(uri -> uri.path(COURTROOMS_PATH).queryParam("courtCentreId", courtCentreId).build())
+                    .header(ACCEPT_HEADER, ACCEPT_COURT_CENTRE_ROOMS)
+                    .header(CJSCPPUID_HEADER, cjscppuid)
+                    .retrieve()
+                    .body(CourtCentreUnits.class);
+            rooms = Optional.ofNullable(units).map(CourtCentreUnits::organisationunits).orElse(List.of()).stream()
+                    .filter(unit -> courtCentreId.equals(unit.id()))
+                    .flatMap(unit -> Optional.ofNullable(unit.courtrooms()).orElse(List.of()).stream())
+                    .filter(room -> room != null && room.id() != null && room.courtroomName() != null)
+                    .toList();
+        } catch (HttpClientErrorException.NotFound e) {
+            log.info("No courtrooms in reference data for court centre {}", courtCentreId);
+            rooms = List.of();
+        } catch (RestClientException e) {
+            log.warn("Courtroom lookup failed for court centre {} ({})", courtCentreId, e.getClass().getSimpleName());
+            throw new ReferenceDataUnavailableException("Courtroom lookup failed for court centre " + courtCentreId + ": "
+                    + e.getClass().getSimpleName(), e);
+        }
+        return rooms;
     }
 
     private Optional<String> fetch(final UUID resultDefinitionId, final LocalDate on) {
@@ -146,8 +218,8 @@ public class ReferenceDataClient {
         try {
             final ResultDefinition definition = restClient.get()
                     .uri(uri -> uri.path(RESULT_DEFINITION_PATH).queryParam("on", on).build(resultDefinitionId))
-                    .header("Accept", ACCEPT_RESULT_DEFINITION)
-                    .header("CJSCPPUID", cjscppuid)
+                    .header(ACCEPT_HEADER, ACCEPT_RESULT_DEFINITION)
+                    .header(CJSCPPUID_HEADER, cjscppuid)
                     .retrieve()
                     .body(ResultDefinition.class);
             shortCode = Optional.ofNullable(definition).map(ResultDefinition::shortCode);
@@ -187,5 +259,25 @@ public class ReferenceDataClient {
 
     @JsonIgnoreProperties(ignoreUnknown = true)
     private record CourtroomOuCodes(List<String> ouCourtRoomCodes) {
+    }
+
+    /** A court centre: its id, its own OU code (e.g. {@code B01LY00}) and its courtrooms. */
+    public record CourtCentre(UUID id, String oucode, List<Courtroom> courtrooms) {
+        public CourtCentre {
+            courtrooms = courtrooms == null ? List.of() : List.copyOf(courtrooms);
+        }
+    }
+
+    /** A courtroom of a court centre: its id (for {@link #findCourtroomOuCode}) and its name. */
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public record Courtroom(UUID id, String courtroomName) {
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    private record CourtCentreUnit(UUID id, String oucode, List<Courtroom> courtrooms) {
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    private record CourtCentreUnits(List<CourtCentreUnit> organisationunits) {
     }
 }

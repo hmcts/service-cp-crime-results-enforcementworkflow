@@ -48,6 +48,8 @@ public abstract class WorkflowStubsIntegrationTestBase extends IntegrationTestBa
             "nowsDataItems":{"accountBalance":125.5}}""";
     protected static final String DEFINITIONS = "/referencedata-query-api/query/api/rest/referencedata/result-definitions/";
     protected static final String COURTROOM_MAPPINGS = "/referencedata-query-api/query/api/rest/referencedata/police-opt-courtroom-mappings";
+    /** CIMD-4668: court centres and their courtrooms, by courthouse name or court centre id. */
+    protected static final String COURTROOMS = "/referencedata-query-api/query/api/rest/referencedata/courtrooms";
     protected static final String ENFORCEMENT_AREA = "/referencedata-query-api/query/api/rest/referencedata/enforcement-area";
     protected static final String RESULTS_PATH = "/results-query-api/query/api/rest/results/hearingDetails/internal/";
     /** The master defendant id of the enforcement fixture's defendant (distinct from its defendant id, so a mix-up fails). */

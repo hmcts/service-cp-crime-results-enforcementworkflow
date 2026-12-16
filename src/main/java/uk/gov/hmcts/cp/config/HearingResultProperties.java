@@ -44,6 +44,19 @@ public class HearingResultProperties {
      */
     private List<String> nextHearingResultCodes = new ArrayList<>(List.of("AEC", "BWTD", "SUMM", "CWN"));
 
+    /**
+     * CIMD-4668: when a next hearing result carries no {@code nextHearing} (a BWTD holds its bail hearing in its own prompts,
+     * as the real BWTD payload of 2026-12-16 shows), its next hearing is read from these prompts: the date (CP's
+     * {@code dd/MM/yyyy}), the courthouse name and the courtroom name.
+     */
+    private List<String> nextHearingDatePromptReferences = new ArrayList<>(List.of("HDATE"));
+
+    /** CIMD-4668: the courthouse name prompt of a next hearing result without a {@code nextHearing} (see above). */
+    private List<String> nextHearingCourthousePromptReferences = new ArrayList<>(List.of("hCHOUSEOrganisationName"));
+
+    /** CIMD-4668: the courtroom name prompt of a next hearing result without a {@code nextHearing} (see above). */
+    private List<String> nextHearingCourtroomPromptReferences = new ArrayList<>(List.of("HCROOM"));
+
     /** GOB result codes {@code results[].jailDays} is sent with (CIMD-4253/CIMD-4695, T059 BA ruling: CW and SC only). */
     private List<String> jailDaysResultCodes = new ArrayList<>(List.of("CW", "SC"));
 
