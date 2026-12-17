@@ -44,6 +44,9 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class EnforcerCodeResolver {
 
+    /** One enforcerCode prompt value per result (CIMD-4256 AC4): more than one distinct captured value is a conflict. */
+    private static final int MAX_CAPTURED_VALUES = 1;
+
     private final ReferenceDataClient referenceDataClient;
     private final HearingResultProperties properties;
 
@@ -81,11 +84,9 @@ public class EnforcerCodeResolver {
 
     /** {@code resultDefinitionGroup} is a comma-separated list of groups in real reference data, not a single value. */
     private boolean isInEnforcementGroup(final String resultDefinitionGroup) {
-        if (resultDefinitionGroup == null) {
-            return false;
-        }
         final String wanted = properties.getEnforcerCodeResultDefinitionGroup();
-        return Arrays.stream(resultDefinitionGroup.split(",")).map(String::strip).anyMatch(wanted::equals);
+        return resultDefinitionGroup != null
+                && Arrays.stream(resultDefinitionGroup.split(",")).map(String::strip).anyMatch(wanted::equals);
     }
 
     private EnforcerCodeOutcome fromDirectValue(final String code, final String value) {
@@ -102,7 +103,7 @@ public class EnforcerCodeResolver {
                 .map(ResultDefinition.Prompt::fixedListId)
                 .filter(Objects::nonNull)
                 .findFirst();
-        EnforcerCodeOutcome outcome;
+        final EnforcerCodeOutcome outcome;
         if (fixedListId.isEmpty()) {
             // Not every Enforcement-group result carries an enforcerCode (e.g. SUMM, AEC, ACNOTE, REGF, REM, FSN,
             // COLLO, MPSO, NOENF, WDN, TFOOUT) - absent here is not a misconfiguration, just "no enforcerCode for this one".
@@ -118,7 +119,7 @@ public class EnforcerCodeResolver {
                     .toList();
             if (captured.isEmpty()) {
                 outcome = unsendable(MappingFailureReason.ENFORCER_CODE_MISSING, code, "enforcerCode prompt missing");
-            } else if (captured.size() > 1) {
+            } else if (captured.size() > MAX_CAPTURED_VALUES) {
                 outcome = unsendable(MappingFailureReason.ENFORCER_CODE_CONFLICTING, code, "enforcerCode captured with different values");
             } else {
                 final Optional<String> matched = referenceDataClient.findFixedListCode(fixedListId.get(), on, captured.getFirst());
@@ -131,11 +132,15 @@ public class EnforcerCodeResolver {
     }
 
     private Optional<BigDecimal> parse(final String value) {
-        try {
-            return Optional.of(new BigDecimal(value.strip()));
-        } catch (final NumberFormatException | NullPointerException e) {
-            return Optional.empty();
+        Optional<BigDecimal> parsed = Optional.empty();
+        if (value != null) {
+            try {
+                parsed = Optional.of(new BigDecimal(value.strip()));
+            } catch (final NumberFormatException e) {
+                parsed = Optional.empty();
+            }
         }
+        return parsed;
     }
 
     private static boolean isBlank(final String value) {
