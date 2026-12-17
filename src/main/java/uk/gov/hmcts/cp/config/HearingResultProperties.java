@@ -66,6 +66,20 @@ public class HearingResultProperties {
      */
     private List<String> jailDaysPromptReferences = new ArrayList<>();
 
+    /**
+     * CIMD-4256: the reference-data {@code resultDefinitionGroup} that gates whether a result is considered for
+     * {@code enforcerCode} at all. No CP shortCode list is kept here — it is read live, per result, from its own
+     * reference-data definition.
+     */
+    private String enforcerCodeResultDefinitionGroup = "Enforcement";
+
+    /**
+     * CIMD-4256/CIMD-4336: the prompt {@code reference} to find the {@code enforcerCode} prompt by, both on the
+     * result definition's own {@code prompts} (for its {@code fixedListId}) and on the judicial result's captured
+     * {@code judicialResultPrompts} (for the user's selected value).
+     */
+    private String enforcerCodePromptReference = "enforcerCode";
+
     /** A SENDING row older than this is stale and is marked FAILED (INTERRUPTED), never resent (research.md R19). */
     private Duration staleSendingThreshold = Duration.ofMinutes(5);
 

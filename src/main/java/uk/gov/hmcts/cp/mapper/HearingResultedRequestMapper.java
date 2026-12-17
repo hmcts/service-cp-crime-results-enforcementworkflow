@@ -37,6 +37,9 @@ import java.util.Optional;
  *   <li>{@code results[].jailDays} and {@code enforcement.prisonSentenceIndicator} come from {@link JailDaysResolver}
  *       (CIMD-4695, CIMD-4253): "Y" and a CW or SC result's captured duration converted to days when either is
  *       present, "N" otherwise; the share is unsendable when a CW/SC result's duration cannot be read (AC7).</li>
+ *   <li>{@code results[].enforcerCode} comes from {@link EnforcerCodeResolver} (CIMD-4256): set only for an
+ *       Enforcement-group result, read entirely from reference data (a direct value, or the prompt's fixed-list
+ *       code); the share is unsendable when it cannot be resolved (AC4/AC5).</li>
  * </ul>
  */
 @Component
@@ -56,6 +59,7 @@ public class HearingResultedRequestMapper {
     private final NextHearingMapper nextHearingMapper;
     private final ParentGuardianMapper parentGuardianMapper;
     private final JailDaysResolver jailDaysResolver;
+    private final EnforcerCodeResolver enforcerCodeResolver;
 
     public MappingResult map(final HearingResultedEvent event, final SelectionResult.Selected selection,
                              final ResolvedCodes codes, final Optional<NowsDataRequest> nowsDataRequest) {
@@ -83,34 +87,47 @@ public class HearingResultedRequestMapper {
             result = switch (jailDaysResolver.resolve(codes)) {
                 case JailDaysOutcome.Unsendable unsendable -> failed(unsendable.reason(), unsendable.detail());
                 case JailDaysOutcome.None _ ->
-                        mapPaymentTerms(event, caseUrn, courtHearingLocation, defendant, codes, nowsDataRequest, Map.of());
+                        mapEnforcerCode(event, caseUrn, courtHearingLocation, defendant, codes, nowsDataRequest, Map.of());
                 case JailDaysOutcome.Resolved resolved ->
-                        mapPaymentTerms(event, caseUrn, courtHearingLocation, defendant, codes, nowsDataRequest, resolved.jailDaysByCode());
+                        mapEnforcerCode(event, caseUrn, courtHearingLocation, defendant, codes, nowsDataRequest, resolved.jailDaysByCode());
             };
         }
         return result;
     }
 
-    private MappingResult mapPaymentTerms(final HearingResultedEvent event, final String caseUrn, final String courtHearingLocation,
+    private MappingResult mapEnforcerCode(final HearingResultedEvent event, final String caseUrn, final String courtHearingLocation,
                                           final Defendant defendant, final ResolvedCodes codes, final Optional<NowsDataRequest> nowsDataRequest,
                                           final Map<String, BigDecimal> jailDaysByCode) {
+        return switch (enforcerCodeResolver.resolve(codes)) {
+            case EnforcerCodeOutcome.Unsendable unsendable -> failed(unsendable.reason(), unsendable.detail());
+            case EnforcerCodeOutcome.None _ -> mapPaymentTerms(event, caseUrn, courtHearingLocation, defendant, codes, nowsDataRequest,
+                    jailDaysByCode, Map.of());
+            case EnforcerCodeOutcome.Resolved resolved -> mapPaymentTerms(event, caseUrn, courtHearingLocation, defendant, codes,
+                    nowsDataRequest, jailDaysByCode, resolved.enforcerCodeByCode());
+        };
+    }
+
+    private MappingResult mapPaymentTerms(final HearingResultedEvent event, final String caseUrn, final String courtHearingLocation,
+                                          final Defendant defendant, final ResolvedCodes codes, final Optional<NowsDataRequest> nowsDataRequest,
+                                          final Map<String, BigDecimal> jailDaysByCode, final Map<String, BigDecimal> enforcerCodeByCode) {
         return switch (paymentTermsMapper.map(codes)) {
             case PaymentTermsOutcome.Unsendable unsendable -> failed(unsendable.reason(), unsendable.detail());
             case PaymentTermsOutcome.Block block -> {
                 final HearingResultedRequest request = build(event, caseUrn, courtHearingLocation, defendant, codes, nowsDataRequest,
-                        jailDaysByCode).paymentTerms(block.block());
+                        jailDaysByCode, enforcerCodeByCode).paymentTerms(block.block());
                 // CIMD-4746: only a youth's parent or guardian who is to pay
                 parentGuardianMapper.map(defendant, block.block()).ifPresent(request::parentGuardianDetails);
                 yield new MappingResult.Mapped(request);
             }
             case PaymentTermsOutcome.None _ -> new MappingResult.Mapped(
-                    build(event, caseUrn, courtHearingLocation, defendant, codes, nowsDataRequest, jailDaysByCode));
+                    build(event, caseUrn, courtHearingLocation, defendant, codes, nowsDataRequest, jailDaysByCode, enforcerCodeByCode));
         };
     }
 
     private HearingResultedRequest build(final HearingResultedEvent event, final String caseUrn, final String courtHearingLocation,
                                                 final Defendant defendant, final ResolvedCodes codes,
-                                                final Optional<NowsDataRequest> nowsDataRequest, final Map<String, BigDecimal> jailDaysByCode) {
+                                                final Optional<NowsDataRequest> nowsDataRequest, final Map<String, BigDecimal> jailDaysByCode,
+                                                final Map<String, BigDecimal> enforcerCodeByCode) {
         final HearingResultedRequest request = new HearingResultedRequest()
                 .caseUrn(caseUrn)
                 .dateOfHearing(event.hearingDay())
@@ -121,7 +138,7 @@ public class HearingResultedRequestMapper {
                                 ? EnforcementDetails.PrisonSentenceIndicatorEnum.Y : EnforcementDetails.PrisonSentenceIndicatorEnum.N),
                         codes));
         codes.gobCodes().forEach(code -> request.addResultsItem(
-                new HearingResult().resultCode(code).jailDays(jailDaysByCode.get(code))));
+                new HearingResult().resultCode(code).jailDays(jailDaysByCode.get(code)).enforcerCode(enforcerCodeByCode.get(code))));
         nowsDataRequest.ifPresent(request::nowsDataRequest);
         return request;
     }

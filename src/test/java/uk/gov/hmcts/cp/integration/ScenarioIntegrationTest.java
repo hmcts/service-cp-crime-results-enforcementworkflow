@@ -64,6 +64,8 @@ class ScenarioIntegrationTest extends EmbeddedBrokerIntegrationTestBase {
 
     private static final String SCENARIOS = "scenarios";
     private static final String ANY_DEFINITION = "*";
+    /** CIMD-4256/CIMD-4456: the single fixed-list endpoint (no by-id filter), matching {@code ReferenceDataClient}'s own path. */
+    private static final String FIXED_LIST_PATH = "/referencedata-query-api/query/api/rest/referencedata/fixed-list";
     /**
      * Defendant PII in the enforcement fixture and the fixtures derived from it, and GOB account data: the account number
      * (the defendant's prosecutionAuthorityReference, sent to GOB and published to hearing-nows) and GOB's balance.
@@ -100,6 +102,9 @@ class ScenarioIntegrationTest extends EmbeddedBrokerIntegrationTestBase {
         scenario.referenceData().forEach(ScenarioIntegrationTest::stubReferenceData);
         scenario.courtrooms().forEach(ScenarioIntegrationTest::stubCourtroomOuCode);
         scenario.courtCentres().forEach(ScenarioIntegrationTest::stubCourtCentre);
+        if (!scenario.fixedLists().isEmpty()) {
+            stubFixedLists(scenario.fixedLists());
+        }
         if (scenario.gateway() != null) {
             stubGatewayReply(scenario.gateway());
         }
@@ -231,7 +236,11 @@ class ScenarioIntegrationTest extends EmbeddedBrokerIntegrationTestBase {
         assertThat(LibraContract.hearingResultedRequestViolations(body)).as("Libra contract violations").isEmpty();
     }
 
-    /** A shortCode (text) answers 200; {@code {"status": N}} answers with that status. Key "*" matches any definition. */
+    /**
+     * A shortCode (text) answers 200 with just {@code {id, shortCode}}; {@code {"status": N}} answers with that
+     * status; any other object answers 200 with that object's own {@code shortCode}, {@code resultDefinitionGroup},
+     * {@code enforcerCode} and {@code prompts} (CIMD-4256), whichever of those it gives. Key "*" matches any definition.
+     */
     private static void stubReferenceData(final String definitionId, final JsonNode answer) {
         final MappingBuilder request = ANY_DEFINITION.equals(definitionId)
                 ? get(urlPathMatching(DEFINITIONS + ".*")).atPriority(10)
@@ -239,8 +248,52 @@ class ScenarioIntegrationTest extends EmbeddedBrokerIntegrationTestBase {
         final ResponseDefinitionBuilder response = answer.isString()
                 ? aResponse().withStatus(200).withHeader("Content-Type", "application/vnd.referencedata.get-result-definition+json")
                         .withBody("{\"id\":\"" + definitionId + "\",\"shortCode\":\"" + answer.asString() + "\"}")
-                : aResponse().withStatus(answer.path("status").asInt());
+                : answer.has("status") ? aResponse().withStatus(answer.path("status").asInt())
+                        : aResponse().withStatus(200).withHeader("Content-Type", "application/vnd.referencedata.get-result-definition+json")
+                                .withBody(resultDefinitionBody(definitionId, answer));
         STUBS.stubFor(request.willReturn(response));
+    }
+
+    /** CIMD-4256: {@code {id, shortCode, resultDefinitionGroup?, enforcerCode?, prompts?: [{reference, fixedListId}]}}. */
+    private static String resultDefinitionBody(final String definitionId, final JsonNode definition) {
+        final StringBuilder body = new StringBuilder("{\"id\":\"").append(definitionId).append('"');
+        if (definition.has("shortCode")) {
+            body.append(",\"shortCode\":\"").append(definition.path("shortCode").asString()).append('"');
+        }
+        if (definition.has("resultDefinitionGroup")) {
+            body.append(",\"resultDefinitionGroup\":\"").append(definition.path("resultDefinitionGroup").asString()).append('"');
+        }
+        if (definition.has("enforcerCode")) {
+            body.append(",\"enforcerCode\":\"").append(definition.path("enforcerCode").asString()).append('"');
+        }
+        if (definition.has("prompts")) {
+            final String prompts = definition.path("prompts").valueStream()
+                    .map(prompt -> "{\"reference\":\"" + prompt.path("reference").asString() + "\",\"fixedListId\":\""
+                            + prompt.path("fixedListId").asString() + "\"}")
+                    .collect(java.util.stream.Collectors.joining(","));
+            body.append(",\"prompts\":[").append(prompts).append(']');
+        }
+        return body.append('}').toString();
+    }
+
+    /**
+     * CIMD-4256/CIMD-4456: the one {@code /fixed-list} endpoint answers with every fixed list the scenario gives
+     * (there is no by-id filter server-side, so every lookup reads the whole collection and matches client-side).
+     */
+    private static void stubFixedLists(final Map<String, JsonNode> fixedLists) {
+        final String collection = fixedLists.entrySet().stream()
+                .map(entry -> "{\"id\":\"" + entry.getKey() + "\",\"elements\":[" + elementsOf(entry.getValue()) + "]}")
+                .collect(java.util.stream.Collectors.joining(","));
+        STUBS.stubFor(get(urlPathEqualTo(FIXED_LIST_PATH))
+                .withHeader("Accept", equalTo("application/vnd.referencedata.get-all-fixed-list+json"))
+                .willReturn(aResponse().withStatus(200).withHeader("Content-Type", "application/vnd.referencedata.get-all-fixed-list+json")
+                        .withBody("{\"fixedListCollection\":[" + collection + "]}")));
+    }
+
+    private static String elementsOf(final JsonNode elements) {
+        return elements.valueStream()
+                .map(element -> "{\"code\":\"" + element.path("code").asString() + "\",\"value\":\"" + element.path("value").asString() + "\"}")
+                .collect(java.util.stream.Collectors.joining(","));
     }
 
     /** CIMD-4667: a courtroom's OU code (text) answers 200; {@code {"status": N}} answers with that status; unlisted rooms 404. */
@@ -303,11 +356,12 @@ class ScenarioIntegrationTest extends EmbeddedBrokerIntegrationTestBase {
      * @param referenceData result type id (or "*") → shortCode, or {@code {"status": N}}; unlisted ids answer 404
      * @param courtrooms    courtroom id → its OU code, or {@code {"status": N}}; unlisted rooms answer 404 (CIMD-4667)
      * @param courtCentres  courthouse name → {@code {"id", "oucode", "courtrooms": {name: id}}}; unlisted names answer 404 (CIMD-4668)
+     * @param fixedLists    fixed-list id → its {@code elements}, each {@code {code, value}} (CIMD-4256/CIMD-4456)
      * @param gateway       the gateway's reply; omitted when the scenario must not reach the gateway
      */
     private record Scenario(String description, String event, List<String> events, Map<String, JsonNode> referenceData,
-                            Map<String, JsonNode> courtrooms, Map<String, JsonNode> courtCentres, GatewayReply gateway,
-                            Expected expected) {
+                            Map<String, JsonNode> courtrooms, Map<String, JsonNode> courtCentres, Map<String, JsonNode> fixedLists,
+                            GatewayReply gateway, Expected expected) {
         Scenario {
             if ((event == null) == (events == null)) {
                 throw new IllegalArgumentException("give exactly one of event and events");
@@ -315,6 +369,7 @@ class ScenarioIntegrationTest extends EmbeddedBrokerIntegrationTestBase {
             referenceData = referenceData == null ? Map.of() : referenceData;
             courtrooms = courtrooms == null ? Map.of() : courtrooms;
             courtCentres = courtCentres == null ? Map.of() : courtCentres;
+            fixedLists = fixedLists == null ? Map.of() : fixedLists;
         }
 
         List<String> eventsInOrder() {
