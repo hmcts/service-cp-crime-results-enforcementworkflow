@@ -147,6 +147,147 @@ class ReferenceDataClientTest {
         server.verify(); // both calls reached reference data
     }
 
+    // CIMD-4256: the full result definition - resultDefinitionGroup, a direct enforcerCode and its prompts.
+    // Shape checked against the CRA-435 static-data patch (cpp.static-data.patches), BWTD's real definition
+    // (result-definitions/1000.create-6069e7b4-4fb1-4109-ad82-fc62bcd7d329.json): resultDefinitionGroup is
+    // "Enforcement,bulkResulting" (comma-separated), the enforcerCode prompt's id is 08943860-6bc3-4a15-8774-21a76d58fc97.
+    @Test
+    void should_return_the_full_result_definition() {
+        server.expect(once(), requestTo(URL)).andRespond(withSuccess(
+                "{\"shortCode\":\"BWTD\",\"resultDefinitionGroup\":\"Enforcement,bulkResulting\","
+                        + "\"prompts\":[{\"id\":\"08943860-6bc3-4a15-8774-21a76d58fc97\",\"reference\":\"enforcerCode\","
+                        + "\"fixedListId\":\"9977200c-deec-4155-bf36-230265965eb8\"}]}",
+                MediaType.APPLICATION_JSON));
+
+        assertThat(client.findResultDefinition(DEFINITION_ID, ON)).hasValueSatisfying(definition -> {
+            assertThat(definition.shortCode()).isEqualTo("BWTD");
+            assertThat(definition.resultDefinitionGroup()).isEqualTo("Enforcement,bulkResulting");
+            assertThat(definition.enforcerCode()).isNull();
+            assertThat(definition.prompts()).containsExactly(
+                    new ResultDefinition.Prompt("enforcerCode", UUID.fromString("9977200c-deec-4155-bf36-230265965eb8")));
+        });
+    }
+
+    // CIMD-4256: ENFABDC's real definition (result-definitions/463.create-f7dfefd2-...json) has a blank enforcerCode
+    // ("", not a real value yet - CIMD-4335/CIMD-4592 is Withdrawn and cpp-context-reference-data's command/domain/event
+    // classes have no enforcerCode field at all today) and no enforcerCode-referenced prompt.
+    @Test
+    void a_blank_direct_enforcer_code_should_deserialize_as_blank_not_null() {
+        server.expect(once(), requestTo(URL))
+                .andRespond(withSuccess("{\"shortCode\":\"ENFABDC\",\"resultDefinitionGroup\":\"Enforcement\",\"enforcerCode\":\"\"}",
+                        MediaType.APPLICATION_JSON));
+
+        assertThat(client.findResultDefinition(DEFINITION_ID, ON)).hasValueSatisfying(definition -> {
+            assertThat(definition.enforcerCode()).isEmpty();
+            assertThat(definition.prompts()).isEmpty();
+        });
+    }
+
+    // CIMD-4256: findShortCode and findResultDefinition share the same cached call
+    @Test
+    void short_code_and_result_definition_lookups_should_share_the_cache() {
+        server.expect(once(), requestTo(URL)).andRespond(withSuccess("{\"shortCode\":\"WC\"}", MediaType.APPLICATION_JSON));
+
+        assertThat(client.findShortCode(DEFINITION_ID, ON)).contains("WC");
+        assertThat(client.findResultDefinition(DEFINITION_ID, ON)).hasValueSatisfying(
+                definition -> assertThat(definition.shortCode()).isEqualTo("WC"));
+        server.verify(); // exactly one HTTP call
+    }
+
+    // CIMD-4256/CIMD-4456: the fixed-list lookup an enforcerCode prompt's fixedListId points at. The full 15-element
+    // body is the real content of the CRA-435 static-data patch (cpp.static-data.patches,
+    // fixed-list/121.create-9977200c-deec-4155-bf36-230265965eb8.json): six of its labels are genuine duplicates
+    // (600/806/906 aside, 801/901, 802/902, 803/903, 804/904, 805/905, 806/906 share the same value) - a real data
+    // quality issue, not a test artefact (see spec.md OQ-2).
+    private static final UUID FIXED_LIST_ID = UUID.fromString("9977200c-deec-4155-bf36-230265965eb8");
+    private static final String FIXED_LIST_URL = BASE_URL + "/referencedata-query-api/query/api/rest/referencedata/fixed-list?on=2026-05-03";
+    private static final String FIXED_LIST_BODY = "{\"fixedListCollection\":[{\"id\":\"" + FIXED_LIST_ID + "\",\"elements\":["
+            + "{\"code\":\"600\",\"value\":\"Committal Warrant \\u2013 Forthwith\"},"
+            + "{\"code\":\"801\",\"value\":\"No Bail Warrant\"},"
+            + "{\"code\":\"802\",\"value\":\"NBWT \\u2013 Suspended Committal\"},"
+            + "{\"code\":\"803\",\"value\":\"Warrant of Control \\u2013 Primary\"},"
+            + "{\"code\":\"804\",\"value\":\"Warrant of Control \\u2013 Secondary\"},"
+            + "{\"code\":\"805\",\"value\":\"Committal Warrant \\u2013 For Arrest\"},"
+            + "{\"code\":\"806\",\"value\":\"Bail Warrant \\u2013 Dated\"},"
+            + "{\"code\":\"900\",\"value\":\"Overnight Detention \\u2013 Police\"},"
+            + "{\"code\":\"901\",\"value\":\"No Bail Warrant\"},"
+            + "{\"code\":\"902\",\"value\":\"NBWT \\u2013 Suspended Committal\"},"
+            + "{\"code\":\"903\",\"value\":\"Warrant of Control \\u2013 Primary\"},"
+            + "{\"code\":\"904\",\"value\":\"Warrant of Control \\u2013 Secondary\"},"
+            + "{\"code\":\"905\",\"value\":\"Committal Warrant \\u2013 For Arrest\"},"
+            + "{\"code\":\"906\",\"value\":\"Bail Warrant \\u2013 Dated\"},"
+            + "{\"code\":\"907\",\"value\":\"Bail Warrant \\u2013 Undated\"}]}]}";
+
+    // Real data has duplicate labels (OQ-2): "No Bail Warrant" is both 801 and 901. Documents today's behaviour -
+    // the first matching element in list order wins - as a visible, asserted fact rather than an untested ambiguity.
+    @Test
+    void a_duplicate_fixed_list_label_should_resolve_to_its_first_element_in_list_order() {
+        server.expect(requestTo(FIXED_LIST_URL)).andRespond(withSuccess(FIXED_LIST_BODY, MediaType.APPLICATION_JSON));
+
+        assertThat(client.findFixedListCode(FIXED_LIST_ID, ON, "No Bail Warrant")).contains("801");
+        assertThat(client.findFixedListCode(FIXED_LIST_ID, ON, "Warrant of Control – Primary")).contains("803");
+        assertThat(client.findFixedListCode(FIXED_LIST_ID, ON, "Committal Warrant – For Arrest")).contains("805");
+    }
+
+    @Test
+    void should_find_the_fixed_list_element_code_by_its_label() {
+        server.expect(once(), requestTo(FIXED_LIST_URL))
+                .andExpect(method(GET))
+                .andExpect(header("Accept", "application/vnd.referencedata.get-all-fixed-list+json"))
+                .andExpect(header("CJSCPPUID", CJSCPPUID))
+                .andRespond(withSuccess(FIXED_LIST_BODY, MediaType.APPLICATION_JSON));
+
+        assertThat(client.findFixedListCode(FIXED_LIST_ID, ON, "Bail Warrant – Undated")).contains("907");
+        server.verify();
+    }
+
+    @Test
+    void fixed_list_lookup_should_be_cached_across_calls_on_the_same_date() {
+        server.expect(once(), requestTo(FIXED_LIST_URL)).andRespond(withSuccess(FIXED_LIST_BODY, MediaType.APPLICATION_JSON));
+
+        assertThat(client.findFixedListCode(FIXED_LIST_ID, ON, "Bail Warrant – Undated")).contains("907");
+        assertThat(client.findFixedListCode(FIXED_LIST_ID, ON, "Overnight Detention – Police")).contains("900");
+        server.verify(); // exactly one HTTP call for both lookups
+    }
+
+    @Test
+    void unknown_fixed_list_id_should_give_no_code() {
+        server.expect(requestTo(FIXED_LIST_URL)).andRespond(withSuccess(FIXED_LIST_BODY, MediaType.APPLICATION_JSON));
+
+        assertThat(client.findFixedListCode(UUID.randomUUID(), ON, "Bail Warrant – Undated")).isEmpty();
+    }
+
+    @Test
+    void unmatched_fixed_list_value_should_give_no_code() {
+        server.expect(requestTo(FIXED_LIST_URL)).andRespond(withSuccess(FIXED_LIST_BODY, MediaType.APPLICATION_JSON));
+
+        assertThat(client.findFixedListCode(FIXED_LIST_ID, ON, "Not In The List")).isEmpty();
+    }
+
+    @Test
+    void fixed_list_lookup_server_error_should_throw_reference_data_unavailable() {
+        server.expect(requestTo(FIXED_LIST_URL)).andRespond(withStatus(SERVICE_UNAVAILABLE));
+
+        assertThatThrownBy(() -> client.findFixedListCode(FIXED_LIST_ID, ON, "Bail Warrant – Dated"))
+                .isInstanceOf(ReferenceDataUnavailableException.class);
+    }
+
+    @Test
+    void no_fixed_lists_on_the_date_should_give_no_code_not_throw() {
+        server.expect(requestTo(FIXED_LIST_URL)).andRespond(withStatus(NOT_FOUND));
+
+        assertThat(client.findFixedListCode(FIXED_LIST_ID, ON, "Bail Warrant – Undated")).isEmpty();
+    }
+
+    @Test
+    void a_fixed_list_element_with_a_null_value_should_be_skipped_not_throw() {
+        final String bodyWithNullValue = "{\"fixedListCollection\":[{\"id\":\"" + FIXED_LIST_ID + "\",\"elements\":["
+                + "{\"code\":\"999\",\"value\":null},{\"code\":\"907\",\"value\":\"Bail Warrant \\u2013 Undated\"}]}]}";
+        server.expect(requestTo(FIXED_LIST_URL)).andRespond(withSuccess(bodyWithNullValue, MediaType.APPLICATION_JSON));
+
+        assertThat(client.findFixedListCode(FIXED_LIST_ID, ON, "Bail Warrant – Undated")).contains("907");
+    }
+
     // TEMP DIAGNOSTICS: an error response logs the status, url and a stack trace without the response body
     @Test
     void server_error_should_log_status_and_url_without_body(final CapturedOutput output) {

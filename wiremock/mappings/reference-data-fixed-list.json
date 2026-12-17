@@ -1,0 +1,39 @@
+{
+  "mappings": [
+    {
+      "name": "CIMD-4256/CIMD-4456: Enforcer code fixed list (15 codes 600, 801–806, 900–907)",
+      "request": {
+        "method": "GET",
+        "urlPathPattern": "/referencedata-query-api/query/api/rest/referencedata/fixed-list"
+      },
+      "response": {
+        "status": 200,
+        "headers": { "Content-Type": "application/vnd.referencedata.get-all-fixed-list+json" },
+        "jsonBody": {
+          "fixedListCollection": [
+            {
+              "id": "9977200c-deec-4155-bf36-230265965eb8",
+              "elements": [
+                { "code": "600", "value": "Committal Warrant – Forthwith" },
+                { "code": "801", "value": "No Bail Warrant" },
+                { "code": "802", "value": "NBWT – Suspended Committal" },
+                { "code": "803", "value": "Warrant of Control – Primary" },
+                { "code": "804", "value": "Warrant of Control – Secondary" },
+                { "code": "805", "value": "Committal Warrant – For Arrest" },
+                { "code": "806", "value": "Bail Warrant – Dated" },
+                { "code": "900", "value": "Overnight Detention – Police" },
+                { "code": "901", "value": "No Bail Warrant (900 group)" },
+                { "code": "902", "value": "NBWT – Suspended Committal (900 group)" },
+                { "code": "903", "value": "Warrant of Control – Primary (900 group)" },
+                { "code": "904", "value": "Warrant of Control – Secondary (900 group)" },
+                { "code": "905", "value": "Committal Warrant – For Arrest (900 group)" },
+                { "code": "906", "value": "Bail Warrant – Dated (900 group)" },
+                { "code": "907", "value": "Bail Warrant – Undated" }
+              ]
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

@@ -23,6 +23,44 @@
         "headers": { "Content-Type": "application/vnd.referencedata.get-result-definition+json" },
         "jsonBody": { "id": "22222222-2222-2222-2222-222222222222", "label": "Committal warrant", "shortCode": "WC" }
       }
+    },
+    {
+      "name": "BWTD (enforcement warrant with bail, dated): CIMD-4256 - Enforcement group, enforcerCode via the FIXL prompt",
+      "request": {
+        "method": "GET",
+        "urlPathPattern": "/referencedata-query-api/query/api/rest/referencedata/result-definitions/33333333-3333-3333-3333-333333333333"
+      },
+      "response": {
+        "status": 200,
+        "headers": { "Content-Type": "application/vnd.referencedata.get-result-definition+json" },
+        "jsonBody": {
+          "id": "33333333-3333-3333-3333-333333333333",
+          "label": "Enforcement warrant with bail (dated)",
+          "shortCode": "BWTD",
+          "resultDefinitionGroup": "Enforcement",
+          "prompts": [
+            { "reference": "enforcerCode", "fixedListId": "9977200c-deec-4155-bf36-230265965eb8" }
+          ]
+        }
+      }
+    },
+    {
+      "name": "ABDC: CIMD-4256 - Enforcement group, direct enforcerCode value (no prompt read)",
+      "request": {
+        "method": "GET",
+        "urlPathPattern": "/referencedata-query-api/query/api/rest/referencedata/result-definitions/44444444-4444-4444-4444-444444444444"
+      },
+      "response": {
+        "status": 200,
+        "headers": { "Content-Type": "application/vnd.referencedata.get-result-definition+json" },
+        "jsonBody": {
+          "id": "44444444-4444-4444-4444-444444444444",
+          "label": "Application made for benefit deductions",
+          "shortCode": "ABDC",
+          "resultDefinitionGroup": "Enforcement",
+          "enforcerCode": "500"
+        }
+      }
     }
   ]
 }

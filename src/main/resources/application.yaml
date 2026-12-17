@@ -196,6 +196,11 @@ cp:
     # "20 Days") - one reference, four word-group variants of the same prompt (type INT). Not yet confirmed whether SC
     # shares the same reference; add a second entry here if reference data turns out to differ for SC.
     jail-days-prompt-references: ${JAIL_DAYS_PROMPT_REFERENCES:for}
+    # CIMD-4256: results[].enforcerCode is read entirely from reference data - no CP shortCode list here. A result's
+    # own resultDefinitionGroup gates whether it is considered at all; its direct enforcerCode value, or its
+    # enforcerCode-referenced FIXL prompt (CIMD-4336, fixed list CIMD-4456), supplies the value.
+    enforcer-code-result-definition-group: ${ENFORCER_CODE_RESULT_DEFINITION_GROUP:Enforcement}
+    enforcer-code-prompt-reference: ${ENFORCER_CODE_PROMPT_REFERENCE:enforcerCode}
     # research.md R19: stale SENDING -> FAILED (INTERRUPTED), never resent
     stale-sending-threshold: ${STALE_SENDING_THRESHOLD:PT5M}
     stale-sending-sweep-interval: ${STALE_SENDING_SWEEP_INTERVAL:PT1M}

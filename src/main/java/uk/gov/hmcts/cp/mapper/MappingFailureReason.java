@@ -23,5 +23,13 @@ public enum MappingFailureReason {
     /** A CW/SC result's duration converts to more than 99999 days (CIMD-4253 AC7: exceeds-cp-business-rule-N5). */
     JAIL_DAYS_EXCEEDS_LIMIT,
     /** A CW/SC result's duration was captured more than once with disagreeing values: never guessed between. */
-    JAIL_DAYS_CONFLICTING
+    JAIL_DAYS_CONFLICTING,
+    /** An Enforcement-group result definition's own direct {@code enforcerCode} value is not a number (CIMD-4256). */
+    ENFORCER_CODE_UNREADABLE,
+    /** An Enforcement-group result's {@code enforcerCode} prompt was not captured (CIMD-4256 AC4). */
+    ENFORCER_CODE_MISSING,
+    /** An Enforcement-group result's {@code enforcerCode} prompt was captured more than once with disagreeing values. */
+    ENFORCER_CODE_CONFLICTING,
+    /** An Enforcement-group result's captured {@code enforcerCode} value matches no element of its fixed list (CIMD-4256 AC5). */
+    ENFORCER_CODE_NOT_IN_LOOKUP
 }

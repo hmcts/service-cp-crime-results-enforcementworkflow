@@ -30,6 +30,11 @@ import java.util.concurrent.ConcurrentHashMap;
  * It also finds the accounting division code of an enforcement area ({@code GET /enforcement-area}, CIMD-4640), by a
  * postcode or by an LJA's national court code, as the NOWS functions do. Those lookups are not cached and never log the
  * url, the query or the reply: the query carries the defendant's postcode (FR-017).
+ * <p>
+ * CIMD-4256: {@link #findResultDefinition} exposes the whole result definition (not just {@code shortCode}), so
+ * {@code resultDefinitionGroup}, a direct {@code enforcerCode} and {@code prompts} can be read from the same cached
+ * call; {@link #findFixedListCode} resolves a prompt's captured label to its fixed-list {@code code} via
+ * {@code GET /fixed-list?on=}, cached per date (the endpoint returns every list, there is no by-id filter).
  */
 @Slf4j
 @Component
@@ -51,12 +56,19 @@ public class ReferenceDataClient {
     private static final String ACCEPT_COURT_CENTRE_BY_NAME = "application/vnd.referencedata.ou.courtrooms.ou-courtroom-name+json";
     private static final String ACCEPT_COURT_CENTRE_ROOMS = "application/vnd.referencedata.ou-courtrooms+json";
 
+    // CIMD-4256: the fixed-list lookup an enforcerCode prompt's fixedListId points at. The endpoint returns every
+    // fixed list (no by-id filter server-side, cpp-context-reference-data's own query view), so the whole
+    // collection is cached per "on" date.
+    /* default */ static final String FIXED_LIST_PATH = "/referencedata-query-api/query/api/rest/referencedata/fixed-list";
+    private static final String ACCEPT_FIXED_LIST = "application/vnd.referencedata.get-all-fixed-list+json";
+
     private final RestClient restClient;
     private final String cjscppuid;
     // TEMP DIAGNOSTICS: kept only to log the url on failures
     private final String baseUrl;
-    private final Map<CacheKey, Optional<String>> cache = new ConcurrentHashMap<>();
+    private final Map<CacheKey, Optional<ResultDefinition>> cache = new ConcurrentHashMap<>();
     private final Map<String, CourtCentre> courtCentres = new ConcurrentHashMap<>();
+    private final Map<LocalDate, List<FixedListEntry>> fixedLists = new ConcurrentHashMap<>();
 
     public ReferenceDataClient(@Qualifier("referenceDataRestClientBuilder") final RestClient.Builder restClientBuilder,
                                final ClientProperties properties) {
@@ -72,11 +84,68 @@ public class ReferenceDataClient {
      * @throws ReferenceDataUnavailableException when reference data fails or can't be reached
      */
     public Optional<String> findShortCode(final UUID resultDefinitionId, final LocalDate on) {
+        return findResultDefinition(resultDefinitionId, on).map(ResultDefinition::shortCode);
+    }
+
+    /**
+     * The result definition in full (CIMD-4256: {@code resultDefinitionGroup}, a direct {@code enforcerCode} and its
+     * {@code prompts}, alongside {@code shortCode}), or empty when reference data has none (404). Cached per
+     * {@code (id, on)}; a 404 is not cached, so a definition added later is picked up.
+     *
+     * @throws ReferenceDataUnavailableException when reference data fails or can't be reached
+     */
+    public Optional<ResultDefinition> findResultDefinition(final UUID resultDefinitionId, final LocalDate on) {
         final CacheKey key = new CacheKey(resultDefinitionId, on);
-        final Optional<String> cached = cache.get(key);
-        final Optional<String> shortCode = cached != null ? cached : fetch(resultDefinitionId, on);
-        shortCode.ifPresent(code -> cache.putIfAbsent(key, shortCode));
-        return shortCode;
+        final Optional<ResultDefinition> cached = cache.get(key);
+        final Optional<ResultDefinition> definition = cached != null ? cached : fetch(resultDefinitionId, on);
+        definition.ifPresent(found -> cache.putIfAbsent(key, definition));
+        return definition;
+    }
+
+    /**
+     * The {@code code} of the fixed list's element whose label ({@code value}) matches the captured prompt value, in
+     * the fixed list identified by {@code fixedListId} (an {@code enforcerCode} prompt's own {@code fixedListId},
+     * CIMD-4256/CIMD-4456) — or empty when the list itself, or that value within it, is not found. The endpoint
+     * returns every fixed list; the whole collection is cached per {@code on} date.
+     *
+     * @throws ReferenceDataUnavailableException when reference data fails or can't be reached
+     */
+    public Optional<String> findFixedListCode(final UUID fixedListId, final LocalDate on, final String value) {
+        final String wanted = value.strip();
+        return fixedListsOn(on).stream()
+                .filter(entry -> fixedListId.equals(entry.id()))
+                .findFirst()
+                .flatMap(entry -> entry.elements().stream()
+                        .filter(element -> element.value() != null && wanted.equals(element.value().strip()))
+                        .map(FixedListElement::code)
+                        .findFirst());
+    }
+
+    private List<FixedListEntry> fixedListsOn(final LocalDate on) {
+        final List<FixedListEntry> cached = fixedLists.get(on);
+        final List<FixedListEntry> entries = cached != null ? cached : fetchFixedLists(on);
+        fixedLists.putIfAbsent(on, entries);
+        return entries;
+    }
+
+    private List<FixedListEntry> fetchFixedLists(final LocalDate on) {
+        List<FixedListEntry> entries;
+        try {
+            final FixedListCollection collection = restClient.get()
+                    .uri(uri -> uri.path(FIXED_LIST_PATH).queryParam("on", on).build())
+                    .header(ACCEPT_HEADER, ACCEPT_FIXED_LIST)
+                    .header(CJSCPPUID_HEADER, cjscppuid)
+                    .retrieve()
+                    .body(FixedListCollection.class);
+            entries = Optional.ofNullable(collection).map(FixedListCollection::fixedListCollection).orElse(List.of());
+        } catch (HttpClientErrorException.NotFound e) {
+            log.info("No fixed lists in reference data on {}", on);
+            entries = List.of();
+        } catch (RestClientException e) {
+            log.warn("Fixed-list lookup failed on {} ({})", on, e.getClass().getSimpleName());
+            throw new ReferenceDataUnavailableException("Fixed-list lookup failed on " + on + ": " + e.getClass().getSimpleName(), e);
+        }
+        return entries;
     }
 
     /**
@@ -160,10 +229,12 @@ public class ReferenceDataClient {
         return centre;
     }
 
-    /** Drops every cached shortCode and court centre. Used by the scenario integration tests, and the hook for T081's scheduled refresh. */
+    /** Drops every cached result definition, court centre and fixed list. Used by the scenario integration tests, and the
+     * hook for T081's scheduled refresh. */
     public void clearCache() {
         cache.clear();
         courtCentres.clear();
+        fixedLists.clear();
     }
 
     private Optional<CourtCentre> fetchCourtCentre(final String courthouseName) {
@@ -213,23 +284,23 @@ public class ReferenceDataClient {
         return rooms;
     }
 
-    private Optional<String> fetch(final UUID resultDefinitionId, final LocalDate on) {
-        Optional<String> shortCode;
+    private Optional<ResultDefinition> fetch(final UUID resultDefinitionId, final LocalDate on) {
+        Optional<ResultDefinition> definition;
         try {
-            final ResultDefinition definition = restClient.get()
+            final ResultDefinition fetched = restClient.get()
                     .uri(uri -> uri.path(RESULT_DEFINITION_PATH).queryParam("on", on).build(resultDefinitionId))
                     .header(ACCEPT_HEADER, ACCEPT_RESULT_DEFINITION)
                     .header(CJSCPPUID_HEADER, cjscppuid)
                     .retrieve()
                     .body(ResultDefinition.class);
-            shortCode = Optional.ofNullable(definition).map(ResultDefinition::shortCode);
+            definition = Optional.ofNullable(fetched);
             // TEMP DIAGNOSTICS: request and answer
             TempPayloadLog.info("Reference data GET {} (CJSCPPUID={}): shortCode={}", urlOf(resultDefinitionId, on), cjscppuid,
-                    shortCode.orElse(null));
+                    definition.map(ResultDefinition::shortCode).orElse(null));
         } catch (HttpClientErrorException.NotFound e) {
             // TEMP DIAGNOSTICS: url added
             log.warn("No reference-data result definition {} on {} (url={})", resultDefinitionId, on, urlOf(resultDefinitionId, on));
-            shortCode = Optional.empty();
+            definition = Optional.empty();
         } catch (RestClientResponseException e) {
             // TEMP DIAGNOSTICS: status, url, content type and a stack trace without the response body
             log.warn("Reference data lookup failed for result definition {} on {}: HTTP {} {} (url={}, contentType={})",
@@ -246,7 +317,7 @@ public class ReferenceDataClient {
             throw new ReferenceDataUnavailableException("Reference data lookup failed for result definition "
                     + resultDefinitionId + ": " + e.getClass().getSimpleName(), e);
         }
-        return shortCode;
+        return definition;
     }
 
     // TEMP DIAGNOSTICS
@@ -259,6 +330,19 @@ public class ReferenceDataClient {
 
     @JsonIgnoreProperties(ignoreUnknown = true)
     private record CourtroomOuCodes(List<String> ouCourtRoomCodes) {
+    }
+
+    // CIMD-4256: the /fixed-list response shape (cpp-context-reference-data's referencedata.get-all-fixed-list schema)
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    private record FixedListCollection(List<FixedListEntry> fixedListCollection) {
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    private record FixedListEntry(UUID id, List<FixedListElement> elements) {
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    private record FixedListElement(String code, String value) {
     }
 
     /** A court centre: its id, its own OU code (e.g. {@code B01LY00}) and its courtrooms. */
