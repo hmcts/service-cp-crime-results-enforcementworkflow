@@ -99,6 +99,7 @@ class ScenarioIntegrationTest extends EmbeddedBrokerIntegrationTestBase {
         referenceDataClient.clearCache();
         scenario.referenceData().forEach(ScenarioIntegrationTest::stubReferenceData);
         scenario.courtrooms().forEach(ScenarioIntegrationTest::stubCourtroomOuCode);
+        scenario.courtCentres().forEach(ScenarioIntegrationTest::stubCourtCentre);
         if (scenario.gateway() != null) {
             stubGatewayReply(scenario.gateway());
         }
@@ -252,6 +253,25 @@ class ScenarioIntegrationTest extends EmbeddedBrokerIntegrationTestBase {
         STUBS.stubFor(get(urlPathEqualTo(COURTROOM_MAPPINGS)).withQueryParam("courtRoomUuid", equalTo(roomId)).willReturn(response));
     }
 
+    /**
+     * CIMD-4668: a court centre found by its courthouse name ({@code {"id", "oucode", "courtrooms": {name: id}}}) answers 200 to
+     * the name query and lists its courtrooms by its id; unlisted names answer 404.
+     */
+    private static void stubCourtCentre(final String courthouseName, final JsonNode centre) {
+        final String id = centre.path("id").asString();
+        final String oucode = centre.path("oucode").asString();
+        STUBS.stubFor(get(urlPathEqualTo(COURTROOMS)).withQueryParam("ouCourtRoomName", equalTo(courthouseName))
+                .willReturn(aResponse().withStatus(200).withHeader("Content-Type", "application/json")
+                        .withBody("{\"id\":\"" + id + "\",\"oucode\":\"" + oucode + "\",\"oucodeL3Name\":\"" + courthouseName + "\"}")));
+        final String rooms = centre.path("courtrooms").properties().stream()
+                .map(room -> "{\"id\":\"" + room.getValue().asString() + "\",\"courtroomId\":1,\"courtroomName\":\"" + room.getKey()
+                        + "\",\"venueName\":\"" + courthouseName + "\"}")
+                .collect(java.util.stream.Collectors.joining(","));
+        STUBS.stubFor(get(urlPathEqualTo(COURTROOMS)).withQueryParam("courtCentreId", equalTo(id))
+                .willReturn(aResponse().withStatus(200).withHeader("Content-Type", "application/json")
+                        .withBody("{\"organisationunits\":[{\"id\":\"" + id + "\",\"oucode\":\"" + oucode + "\",\"courtrooms\":[" + rooms + "]}]}")));
+    }
+
     private static void stubGatewayReply(final GatewayReply reply) {
         final String body = reply.bodyText() != null ? reply.bodyText() : Fixtures.MAPPER.writeValueAsString(reply.body());
         if (reply.status() / 100 == 2 && reply.body() != null) {
@@ -282,16 +302,19 @@ class ScenarioIntegrationTest extends EmbeddedBrokerIntegrationTestBase {
      *                      notification, or a first share then a reshare)
      * @param referenceData result type id (or "*") → shortCode, or {@code {"status": N}}; unlisted ids answer 404
      * @param courtrooms    courtroom id → its OU code, or {@code {"status": N}}; unlisted rooms answer 404 (CIMD-4667)
+     * @param courtCentres  courthouse name → {@code {"id", "oucode", "courtrooms": {name: id}}}; unlisted names answer 404 (CIMD-4668)
      * @param gateway       the gateway's reply; omitted when the scenario must not reach the gateway
      */
     private record Scenario(String description, String event, List<String> events, Map<String, JsonNode> referenceData,
-                            Map<String, JsonNode> courtrooms, GatewayReply gateway, Expected expected) {
+                            Map<String, JsonNode> courtrooms, Map<String, JsonNode> courtCentres, GatewayReply gateway,
+                            Expected expected) {
         Scenario {
             if ((event == null) == (events == null)) {
                 throw new IllegalArgumentException("give exactly one of event and events");
             }
             referenceData = referenceData == null ? Map.of() : referenceData;
             courtrooms = courtrooms == null ? Map.of() : courtrooms;
+            courtCentres = courtCentres == null ? Map.of() : courtCentres;
         }
 
         List<String> eventsInOrder() {

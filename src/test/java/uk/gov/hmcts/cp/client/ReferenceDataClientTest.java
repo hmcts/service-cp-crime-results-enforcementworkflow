@@ -229,4 +229,70 @@ class ReferenceDataClientTest {
                 .hasMessage("Enforcement area lookup by postcode failed: ResourceAccessException");
         assertThat(output.getAll()).contains("Enforcement area lookup by postcode failed").doesNotContain("XX1", "enforcement-area?");
     }
+
+    // CIMD-4668: the next hearing's court centre and courtrooms, by the courthouse name a BWTD holds in its prompts
+    private static final String COURTHOUSE = "Test Magistrates' Court";
+    private static final UUID CENTRE_ID = UUID.fromString("f8254db1-1683-483e-afb3-b87fde5a0a26");
+    private static final String COURTROOMS = BASE_URL + "/referencedata-query-api/query/api/rest/referencedata/courtrooms";
+    // the name is sent fully encoded, the apostrophe too
+    private static final String CENTRE_BY_NAME_URL = COURTROOMS + "?ouCourtRoomName=Test%20Magistrates%27%20Court";
+    private static final String CENTRE_BY_NAME = "{\"id\":\"" + CENTRE_ID + "\",\"oucode\":\"B01LY00\",\"oucodeL3Name\":\"Test Magistrates' Court\"}";
+    private static final String CENTRE_ROOMS = "{\"organisationunits\":[{\"id\":\"" + CENTRE_ID + "\",\"oucode\":\"B01LY00\",\"courtrooms\":["
+            + "{\"id\":\"" + ROOM_ID + "\",\"courtroomId\":1,\"courtroomName\":\"Courtroom 01\",\"venueName\":\"V\"}]}]}";
+
+    private void expectCentreByName() {
+        server.expect(once(), requestTo(CENTRE_BY_NAME_URL))
+                .andExpect(method(GET))
+                .andExpect(header("Accept", "application/vnd.referencedata.ou.courtrooms.ou-courtroom-name+json"))
+                .andExpect(header("CJSCPPUID", CJSCPPUID))
+                .andRespond(withSuccess(CENTRE_BY_NAME, MediaType.APPLICATION_JSON));
+    }
+
+    @Test
+    void should_find_the_court_centre_and_its_courtrooms_by_courthouse_name() {
+        expectCentreByName();
+        server.expect(once(), requestTo(COURTROOMS + "?courtCentreId=" + CENTRE_ID))
+                .andExpect(header("Accept", "application/vnd.referencedata.ou-courtrooms+json"))
+                .andExpect(header("CJSCPPUID", CJSCPPUID))
+                .andRespond(withSuccess(CENTRE_ROOMS, MediaType.APPLICATION_JSON));
+
+        assertThat(client.findCourtCentreByName(" " + COURTHOUSE + " ")).hasValueSatisfying(centre -> {
+            assertThat(centre.id()).isEqualTo(CENTRE_ID);
+            assertThat(centre.oucode()).isEqualTo("B01LY00");
+            assertThat(centre.courtrooms()).containsExactly(new ReferenceDataClient.Courtroom(ROOM_ID, "Courtroom 01"));
+        });
+        // cached per name, ignoring case: no further HTTP call
+        assertThat(client.findCourtCentreByName(COURTHOUSE.toUpperCase(java.util.Locale.ROOT))).isPresent();
+        server.verify();
+    }
+
+    @Test
+    void court_centre_without_courtrooms_should_have_none() {
+        expectCentreByName();
+        server.expect(once(), requestTo(COURTROOMS + "?courtCentreId=" + CENTRE_ID)).andRespond(withStatus(NOT_FOUND));
+
+        assertThat(client.findCourtCentreByName(COURTHOUSE)).hasValueSatisfying(centre -> assertThat(centre.courtrooms()).isEmpty());
+    }
+
+    // an unknown name is not cached, so a court centre added later is found
+    @Test
+    void unknown_courthouse_name_should_give_no_court_centre_and_not_be_cached() {
+        server.expect(times(2), requestTo(CENTRE_BY_NAME_URL)).andRespond(withStatus(NOT_FOUND));
+
+        assertThat(client.findCourtCentreByName(COURTHOUSE)).isEmpty();
+        assertThat(client.findCourtCentreByName(COURTHOUSE)).isEmpty();
+        server.verify();
+    }
+
+    @Test
+    void failed_court_centre_lookup_should_throw_reference_data_unavailable(final CapturedOutput output) {
+        server.expect(requestTo(CENTRE_BY_NAME_URL)).andRespond(withStatus(SERVICE_UNAVAILABLE));
+        expectCentreByName();
+        server.expect(requestTo(COURTROOMS + "?courtCentreId=" + CENTRE_ID))
+                .andRespond(withException(new java.net.SocketTimeoutException("Read timed out")));
+
+        assertThatThrownBy(() -> client.findCourtCentreByName(COURTHOUSE)).isInstanceOf(ReferenceDataUnavailableException.class);
+        assertThatThrownBy(() -> client.findCourtCentreByName(COURTHOUSE)).isInstanceOf(ReferenceDataUnavailableException.class);
+        assertThat(output.getAll()).contains("Court centre lookup by courthouse name failed").doesNotContain("Test Magistrates");
+    }
 }
