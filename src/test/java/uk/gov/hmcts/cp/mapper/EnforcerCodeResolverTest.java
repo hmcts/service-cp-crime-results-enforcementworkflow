@@ -54,7 +54,7 @@ class EnforcerCodeResolverTest {
         final ReferenceDataClient referenceData = mock(ReferenceDataClient.class);
         final UUID definitionId = UUID.randomUUID();
         when(referenceData.findResultDefinition(definitionId, ORDERED))
-                .thenReturn(Optional.of(new ResultDefinition("SUMM", "Listing", null, List.of())));
+                .thenReturn(Optional.of(new ResultDefinition("SUMM", null, "Listing", null, List.of())));
         final EnforcerCodeResolver resolver = new EnforcerCodeResolver(referenceData, new HearingResultProperties());
 
         final EnforcerCodeOutcome outcome = resolver.resolve(codes(result("SUMM", definitionId)));
@@ -67,7 +67,7 @@ class EnforcerCodeResolverTest {
     void comma_separated_result_definition_group_including_enforcement_should_still_match() {
         final ReferenceDataClient referenceData = mock(ReferenceDataClient.class);
         when(referenceData.findResultDefinition(BWTD_DEFINITION_ID, ORDERED)).thenReturn(Optional.of(new ResultDefinition(
-                "BWTD", "Enforcement,bulkResulting", null, List.of(new ResultDefinition.Prompt("enforcerCode", FIXED_LIST_ID)))));
+                "BWTD", null, "Enforcement,bulkResulting", null, List.of(new ResultDefinition.Prompt("enforcerCode", FIXED_LIST_ID)))));
         when(referenceData.findFixedListCode(FIXED_LIST_ID, ORDERED, "Bail Warrant – Dated")).thenReturn(Optional.of("906"));
         final EnforcerCodeResolver resolver = new EnforcerCodeResolver(referenceData, new HearingResultProperties());
 
@@ -83,7 +83,7 @@ class EnforcerCodeResolverTest {
         final ReferenceDataClient referenceData = mock(ReferenceDataClient.class);
         final UUID definitionId = UUID.randomUUID();
         when(referenceData.findResultDefinition(definitionId, ORDERED))
-                .thenReturn(Optional.of(new ResultDefinition("ENFABDC", "bulkResulting, Enforcement", "500", List.of())));
+                .thenReturn(Optional.of(new ResultDefinition("ENFABDC", null, "bulkResulting, Enforcement", "500", List.of())));
         final EnforcerCodeResolver resolver = new EnforcerCodeResolver(referenceData, new HearingResultProperties());
 
         final EnforcerCodeOutcome outcome = resolver.resolve(codes(result("ENFABDC", definitionId)));
@@ -97,7 +97,7 @@ class EnforcerCodeResolverTest {
         final ReferenceDataClient referenceData = mock(ReferenceDataClient.class);
         final UUID definitionId = UUID.randomUUID();
         when(referenceData.findResultDefinition(definitionId, ORDERED))
-                .thenReturn(Optional.of(new ResultDefinition("SUMM", "bulkResulting,Listing", null, List.of())));
+                .thenReturn(Optional.of(new ResultDefinition("SUMM", null, "bulkResulting,Listing", null, List.of())));
         final EnforcerCodeResolver resolver = new EnforcerCodeResolver(referenceData, new HearingResultProperties());
 
         final EnforcerCodeOutcome outcome = resolver.resolve(codes(result("SUMM", definitionId)));
@@ -110,7 +110,7 @@ class EnforcerCodeResolverTest {
         final ReferenceDataClient referenceData = mock(ReferenceDataClient.class);
         final UUID definitionId = UUID.randomUUID();
         when(referenceData.findResultDefinition(definitionId, ORDERED))
-                .thenReturn(Optional.of(new ResultDefinition("SUMM", null, null, List.of())));
+                .thenReturn(Optional.of(new ResultDefinition("SUMM", null, null, null, List.of())));
         final EnforcerCodeResolver resolver = new EnforcerCodeResolver(referenceData, new HearingResultProperties());
 
         final EnforcerCodeOutcome outcome = resolver.resolve(codes(result("SUMM", definitionId)));
@@ -128,7 +128,7 @@ class EnforcerCodeResolverTest {
         final ReferenceDataClient referenceData = mock(ReferenceDataClient.class);
         final UUID definitionId = UUID.fromString("f7dfefd2-64c6-11e8-adc0-fa7ae01bbebc");
         when(referenceData.findResultDefinition(definitionId, ORDERED)).thenReturn(Optional.of(new ResultDefinition(
-                "ENFABDC", "Enforcement", "", List.of(new ResultDefinition.Prompt("reason", FIXED_LIST_ID)))));
+                "ENFABDC", null, "Enforcement", "", List.of(new ResultDefinition.Prompt("reason", FIXED_LIST_ID)))));
         final EnforcerCodeResolver resolver = new EnforcerCodeResolver(referenceData, new HearingResultProperties());
 
         final EnforcerCodeOutcome outcome = resolver.resolve(codes(result("ENFABDC", definitionId)));
@@ -144,7 +144,7 @@ class EnforcerCodeResolverTest {
         for (final String shortCode : List.of("SUMM", "AEC", "ACNOTE", "REGF", "REM", "FSN", "COLLO", "MPSO", "NOENF", "WDN", "TFOOUT")) {
             final UUID definitionId = UUID.randomUUID();
             when(referenceData.findResultDefinition(definitionId, ORDERED))
-                    .thenReturn(Optional.of(new ResultDefinition(shortCode, "Enforcement", null, List.of())));
+                    .thenReturn(Optional.of(new ResultDefinition(shortCode, null, "Enforcement", null, List.of())));
             final EnforcerCodeResolver resolver = new EnforcerCodeResolver(referenceData, new HearingResultProperties());
 
             final EnforcerCodeOutcome outcome = resolver.resolve(codes(result(shortCode, definitionId)));
@@ -160,9 +160,9 @@ class EnforcerCodeResolverTest {
         final UUID abdcDefinitionId = UUID.randomUUID();
         final UUID cwDefinitionId = UUID.randomUUID();
         when(referenceData.findResultDefinition(abdcDefinitionId, ORDERED))
-                .thenReturn(Optional.of(new ResultDefinition("ENFABDC", "Enforcement", "500", List.of())));
+                .thenReturn(Optional.of(new ResultDefinition("ENFABDC", null, "Enforcement", "500", List.of())));
         when(referenceData.findResultDefinition(cwDefinitionId, ORDERED)).thenReturn(Optional.of(new ResultDefinition(
-                "CW", "Enforcement,bulkResulting", null, List.of(new ResultDefinition.Prompt("enforcerCode", FIXED_LIST_ID)))));
+                "CW", null, "Enforcement,bulkResulting", null, List.of(new ResultDefinition.Prompt("enforcerCode", FIXED_LIST_ID)))));
         when(referenceData.findFixedListCode(FIXED_LIST_ID, ORDERED, "Committal Warrant – For Arrest")).thenReturn(Optional.of("905"));
         final EnforcerCodeResolver resolver = new EnforcerCodeResolver(referenceData, new HearingResultProperties());
         final ResolvedCodes codes = ResolvedCodes.fromResults(List.of(
@@ -193,9 +193,9 @@ class EnforcerCodeResolverTest {
         final UUID abdcDefinitionId = UUID.randomUUID();
         final UUID cwDefinitionId = UUID.randomUUID();
         when(referenceData.findResultDefinition(abdcDefinitionId, ORDERED))
-                .thenReturn(Optional.of(new ResultDefinition("ENFABDC", "Enforcement", "not-a-number", List.of())));
+                .thenReturn(Optional.of(new ResultDefinition("ENFABDC", null, "Enforcement", "not-a-number", List.of())));
         when(referenceData.findResultDefinition(cwDefinitionId, ORDERED))
-                .thenReturn(Optional.of(new ResultDefinition("CW", "Enforcement", "905", List.of())));
+                .thenReturn(Optional.of(new ResultDefinition("CW", null, "Enforcement", "905", List.of())));
         final EnforcerCodeResolver resolver = new EnforcerCodeResolver(referenceData, new HearingResultProperties());
         final ResolvedCodes codes = ResolvedCodes.fromResults(
                 List.of(result("ENFABDC", abdcDefinitionId), result("CW", cwDefinitionId)), List.of());
@@ -224,7 +224,7 @@ class EnforcerCodeResolverTest {
         final ReferenceDataClient referenceData = mock(ReferenceDataClient.class);
         final UUID definitionId = UUID.randomUUID();
         when(referenceData.findResultDefinition(definitionId, ORDERED))
-                .thenReturn(Optional.of(new ResultDefinition("ENFABDC", "Enforcement", "500", List.of())));
+                .thenReturn(Optional.of(new ResultDefinition("ENFABDC", null, "Enforcement", "500", List.of())));
         final EnforcerCodeResolver resolver = new EnforcerCodeResolver(referenceData, new HearingResultProperties());
 
         final EnforcerCodeOutcome outcome = resolver.resolve(codes(result("ENFABDC", definitionId)));
@@ -238,7 +238,7 @@ class EnforcerCodeResolverTest {
         final ReferenceDataClient referenceData = mock(ReferenceDataClient.class);
         final UUID definitionId = UUID.randomUUID();
         when(referenceData.findResultDefinition(definitionId, ORDERED))
-                .thenReturn(Optional.of(new ResultDefinition("ENFABDC", "Enforcement", "not-a-number", List.of())));
+                .thenReturn(Optional.of(new ResultDefinition("ENFABDC", null, "Enforcement", "not-a-number", List.of())));
         final EnforcerCodeResolver resolver = new EnforcerCodeResolver(referenceData, new HearingResultProperties());
 
         final EnforcerCodeOutcome outcome = resolver.resolve(codes(result("ENFABDC", definitionId)));
@@ -252,7 +252,7 @@ class EnforcerCodeResolverTest {
         final ReferenceDataClient referenceData = mock(ReferenceDataClient.class);
         final UUID definitionId = UUID.randomUUID();
         when(referenceData.findResultDefinition(definitionId, ORDERED)).thenReturn(Optional.of(new ResultDefinition(
-                "BWTD", "Enforcement", null, List.of(new ResultDefinition.Prompt("enforcerCode", FIXED_LIST_ID)))));
+                "BWTD", null, "Enforcement", null, List.of(new ResultDefinition.Prompt("enforcerCode", FIXED_LIST_ID)))));
         when(referenceData.findFixedListCode(FIXED_LIST_ID, ORDERED, "Bail Warrant – Dated")).thenReturn(Optional.of("906"));
         final EnforcerCodeResolver resolver = new EnforcerCodeResolver(referenceData, new HearingResultProperties());
 
@@ -268,7 +268,7 @@ class EnforcerCodeResolverTest {
         final ReferenceDataClient referenceData = mock(ReferenceDataClient.class);
         final UUID definitionId = UUID.randomUUID();
         when(referenceData.findResultDefinition(definitionId, ORDERED))
-                .thenReturn(Optional.of(new ResultDefinition("BWTD", "Enforcement", null, List.of())));
+                .thenReturn(Optional.of(new ResultDefinition("BWTD", null, "Enforcement", null, List.of())));
         final EnforcerCodeResolver resolver = new EnforcerCodeResolver(referenceData, new HearingResultProperties());
 
         final EnforcerCodeOutcome outcome = resolver.resolve(
@@ -282,7 +282,7 @@ class EnforcerCodeResolverTest {
         final ReferenceDataClient referenceData = mock(ReferenceDataClient.class);
         final UUID definitionId = UUID.randomUUID();
         when(referenceData.findResultDefinition(definitionId, ORDERED)).thenReturn(Optional.of(new ResultDefinition(
-                "BWTD", "Enforcement", null, List.of(new ResultDefinition.Prompt("enforcerCode", FIXED_LIST_ID)))));
+                "BWTD", null, "Enforcement", null, List.of(new ResultDefinition.Prompt("enforcerCode", FIXED_LIST_ID)))));
         final EnforcerCodeResolver resolver = new EnforcerCodeResolver(referenceData, new HearingResultProperties());
 
         final EnforcerCodeOutcome outcome = resolver.resolve(codes(result("BWTD", definitionId)));
@@ -296,7 +296,7 @@ class EnforcerCodeResolverTest {
         final ReferenceDataClient referenceData = mock(ReferenceDataClient.class);
         final UUID definitionId = UUID.randomUUID();
         when(referenceData.findResultDefinition(definitionId, ORDERED)).thenReturn(Optional.of(new ResultDefinition(
-                "BWTD", "Enforcement", null, List.of(new ResultDefinition.Prompt("enforcerCode", FIXED_LIST_ID)))));
+                "BWTD", null, "Enforcement", null, List.of(new ResultDefinition.Prompt("enforcerCode", FIXED_LIST_ID)))));
         final EnforcerCodeResolver resolver = new EnforcerCodeResolver(referenceData, new HearingResultProperties());
 
         final EnforcerCodeOutcome outcome = resolver.resolve(codes(
@@ -310,7 +310,7 @@ class EnforcerCodeResolverTest {
         final ReferenceDataClient referenceData = mock(ReferenceDataClient.class);
         final UUID definitionId = UUID.randomUUID();
         when(referenceData.findResultDefinition(definitionId, ORDERED)).thenReturn(Optional.of(new ResultDefinition(
-                "BWTD", "Enforcement", null, List.of(new ResultDefinition.Prompt("enforcerCode", FIXED_LIST_ID)))));
+                "BWTD", null, "Enforcement", null, List.of(new ResultDefinition.Prompt("enforcerCode", FIXED_LIST_ID)))));
         final EnforcerCodeResolver resolver = new EnforcerCodeResolver(referenceData, new HearingResultProperties());
         final ResolvedResult result = new ResolvedResult(null, UUID.randomUUID(), definitionId, "BWTD", "BWTD", false, ORDERED,
                 List.of(prompt("enforcerCode", "Bail Warrant – Dated"), prompt("enforcerCode", "No Bail Warrant")));
@@ -326,7 +326,7 @@ class EnforcerCodeResolverTest {
         final ReferenceDataClient referenceData = mock(ReferenceDataClient.class);
         final UUID definitionId = UUID.randomUUID();
         when(referenceData.findResultDefinition(definitionId, ORDERED)).thenReturn(Optional.of(new ResultDefinition(
-                "BWTD", "Enforcement", null, List.of(new ResultDefinition.Prompt("enforcerCode", FIXED_LIST_ID)))));
+                "BWTD", null, "Enforcement", null, List.of(new ResultDefinition.Prompt("enforcerCode", FIXED_LIST_ID)))));
         when(referenceData.findFixedListCode(any(), any(), any())).thenReturn(Optional.empty());
         final EnforcerCodeResolver resolver = new EnforcerCodeResolver(referenceData, new HearingResultProperties());
 

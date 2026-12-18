@@ -91,7 +91,7 @@
                     "category": "INTERMEDIARY",
                     "judicialResultPrompts": [],
                     "judicialResultId": "aaaaaaa1-0000-0000-0000-000000000002",
-                    "judicialResultTypeId": "${definitionId.WWDN}"
+                    "judicialResultTypeId": "${definitionId.WWDN:WDN}"
                   }
                 ]
               }

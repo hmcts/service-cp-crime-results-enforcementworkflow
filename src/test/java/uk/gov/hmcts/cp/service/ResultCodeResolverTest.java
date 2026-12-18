@@ -3,11 +3,12 @@ package uk.gov.hmcts.cp.service;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import uk.gov.hmcts.cp.client.ReferenceDataClient;
-import uk.gov.hmcts.cp.config.HearingResultProperties;
+import uk.gov.hmcts.cp.client.ResultDefinition;
 import uk.gov.hmcts.cp.event.HearingResultedEvent;
 
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -36,15 +37,29 @@ class ResultCodeResolverTest {
     private static final UUID UNKNOWN_TYPE = UUID.randomUUID();
     private static final UUID LONG_TYPE = UUID.randomUUID();
     private static final UUID TEN_TYPE = UUID.randomUUID();
+    private static final UUID BLANK_LIBRA_TYPE = UUID.randomUUID();
 
     private final ReferenceDataClient referenceData = mock(ReferenceDataClient.class);
-    private final ResultCodeResolver resolver = new ResultCodeResolver(referenceData, new HearingResultProperties());
+    private final ResultCodeResolver resolver = new ResultCodeResolver(referenceData);
 
     @BeforeEach
     void stubReferenceData() {
-        final Map<UUID, String> shortCodes = Map.of(SC_TYPE, "SC", WC_TYPE, "WC", TFOUT_TYPE, "TFOUT", WWDN_TYPE, "WWDN",
-                BPOCRFSD_TYPE, "BPOCRFSD", PGPAY_TYPE, "PGPAY", LONG_TYPE, "ABCDEFGHIJK", TEN_TYPE, "ABCDEFGHIJ");
-        when(referenceData.findShortCode(any(), any())).thenAnswer(inv -> Optional.ofNullable(shortCodes.get(inv.<UUID>getArgument(0))));
+        final Map<UUID, ResultDefinition> definitions = new HashMap<>();
+        definitions.put(SC_TYPE, definition("SC", null));
+        // WC/TFOUT/WWDN: reference data's libraCode differs from the CP shortCode (R21)
+        definitions.put(WC_TYPE, definition("WC", "DW"));
+        definitions.put(TFOUT_TYPE, definition("TFOUT", "TFOOUT"));
+        definitions.put(WWDN_TYPE, definition("WWDN", "WDN"));
+        definitions.put(BPOCRFSD_TYPE, definition("BPOCRFSD", null));
+        definitions.put(PGPAY_TYPE, definition("PGPAY", null));
+        definitions.put(LONG_TYPE, definition("ABCDEFGHIJK", null));
+        definitions.put(TEN_TYPE, definition("ABCDEFGHIJ", null));
+        definitions.put(BLANK_LIBRA_TYPE, definition("BLANKLIBRA", "  "));
+        when(referenceData.findResultDefinition(any(), any())).thenAnswer(inv -> Optional.ofNullable(definitions.get(inv.<UUID>getArgument(0))));
+    }
+
+    private static ResultDefinition definition(final String shortCode, final String libraCode) {
+        return new ResultDefinition(shortCode, libraCode, null, null, List.of());
     }
 
     @Test
@@ -57,12 +72,29 @@ class ResultCodeResolverTest {
         assertThat(codes.gobCodes()).containsExactly("SC", "DW", "TFOOUT");
     }
 
+    // R21: the resultCode sent is the result definition's libraCode, not a hardcoded rename table
     @Test
-    void cp_codes_should_be_renamed_to_gob_codes() {
+    void libra_code_should_be_sent_when_reference_data_has_one() {
         final HearingResultedEvent event = withResults(List.of(result(WC_TYPE), result(TFOUT_TYPE), result(WWDN_TYPE)), List.of(), List.of());
 
         assertThat(resolver.resolve(event, defendantOf(event)).gobCodes())
                 .containsExactly("DW", "TFOOUT", "WDN");
+    }
+
+    // R21: no libraCode (null) in reference data falls back to the CP shortCode
+    @Test
+    void missing_libra_code_should_fall_back_to_the_short_code() {
+        final HearingResultedEvent event = withResults(List.of(result(SC_TYPE)), List.of(), List.of());
+
+        assertThat(resolver.resolve(event, defendantOf(event)).gobCodes()).containsExactly("SC");
+    }
+
+    // R21: a blank (not null) libraCode also falls back to the CP shortCode
+    @Test
+    void blank_libra_code_should_fall_back_to_the_short_code() {
+        final HearingResultedEvent event = withResults(List.of(result(BLANK_LIBRA_TYPE)), List.of(), List.of());
+
+        assertThat(resolver.resolve(event, defendantOf(event)).gobCodes()).containsExactly("BLANKLIBRA");
     }
 
     @Test
@@ -129,7 +161,7 @@ class ResultCodeResolverTest {
         final HearingResultedEvent event = withResults(List.of(undated), List.of(), List.of());
 
         assertThat(resolver.resolve(event, defendantOf(event)).gobCodes()).containsExactly("SC");
-        verify(referenceData).findShortCode(SC_TYPE, LocalDate.parse("2026-05-03")); // the event's hearingDay
+        verify(referenceData).findResultDefinition(SC_TYPE, LocalDate.parse("2026-05-03")); // the event's hearingDay
     }
 
     // a later payload repeats earlier days' results: each is looked up on its own ordered date, not the share's hearing day
@@ -140,7 +172,7 @@ class ResultCodeResolverTest {
         final HearingResultedEvent event = withResults(List.of(earlier), List.of(), List.of());
 
         assertThat(resolver.resolve(event, defendantOf(event)).gobCodes()).containsExactly("SC");
-        verify(referenceData).findShortCode(SC_TYPE, LocalDate.parse("2026-04-20"));
+        verify(referenceData).findResultDefinition(SC_TYPE, LocalDate.parse("2026-04-20"));
     }
 
     // W9: a hearing-level result carrying no ids must not be counted for a defendant that also lacks one
@@ -188,7 +220,7 @@ class ResultCodeResolverTest {
         assertThat(codes.gobCodes()).containsExactly("SC");
         assertThat(codes.droppedCodes()).isEmpty();
         assertThat(codes.results()).hasSize(1);
-        verify(referenceData, never()).findShortCode(isNull(), any());
+        verify(referenceData, never()).findResultDefinition(isNull(), any());
     }
 
     // no results at any level: nothing to send and nothing dropped (the processor records SKIPPED_NO_RESULT_CODE)

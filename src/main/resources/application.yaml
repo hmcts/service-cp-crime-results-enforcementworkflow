@@ -116,12 +116,8 @@ cp:
     connect-timeout: 5s
     read-timeout: 10s
   hearing-result:
-    result-code-renames:
-      TFOUT: TFOOUT
-      WC: DW
-      WWDN: WDN
     # research.md R7: CP shortCode -> GOB NowsDataItemName values.
-    # Keyed by the CP shortCode before result-code-renames: the table's DW row is CP's WC, its TFOUT / TFOOUT row both.
+    # Keyed by the CP shortCode.
     # Codes not listed (e.g. NOENF, WDN, BPOCRFSD) request nothing, so nowsDataRequest is left out.
     # 2026-11-20 (BA): the table's "Defendant Account" means the GOB account number, so it is requested as
     # "Account Number" (GOB's contract: "Defendant Account" is the `defendant` debtor details entity, "Account Number"

@@ -43,19 +43,24 @@ public class JailDaysResolver {
 
     private final HearingResultProperties properties;
 
-    /** Y once, at the enforcement level, when any result is CW or SC (CIMD-4253 AC1/AC6: "Y wins when any CW/SC is present"). */
+    /** Y once, at the enforcement level, when any result is CW or SC (CIMD-4253 AC1/AC6: "Y wins when any CW/SC is present").
+     * Matched on {@code cpShortCode} (CP's own result identity), not the sent {@code gobCode} (R21: a {@code libraCode}
+     * that can differ from the CP shortCode). */
     public boolean includesPrisonSentence(final ResolvedCodes codes) {
-        return codes.gobCodes().stream().anyMatch(properties.getJailDaysResultCodes()::contains);
+        return codes.results().stream().map(ResolvedResult::cpShortCode).anyMatch(properties.getJailDaysResultCodes()::contains);
     }
 
     public JailDaysOutcome resolve(final ResolvedCodes codes) {
-        final List<String> applicable = codes.gobCodes().stream().filter(properties.getJailDaysResultCodes()::contains).toList();
+        final List<ResolvedResult> applicableResults = codes.results().stream()
+                .filter(result -> properties.getJailDaysResultCodes().contains(result.cpShortCode()))
+                .toList();
+        final List<String> applicableCodes = applicableResults.stream().map(ResolvedResult::gobCode).distinct().toList();
         JailDaysOutcome outcome = new JailDaysOutcome.None();
-        if (!applicable.isEmpty()) {
+        if (!applicableCodes.isEmpty()) {
             final Map<String, BigDecimal> jailDaysByCode = new LinkedHashMap<>();
             JailDaysOutcome.Unsendable failure = null;
-            for (final String code : applicable) {
-                final JailDaysOutcome result = jailDaysFor(code, codes.results());
+            for (final String code : applicableCodes) {
+                final JailDaysOutcome result = jailDaysFor(code, applicableResults);
                 if (result instanceof JailDaysOutcome.Unsendable unsendable) {
                     failure = unsendable;
                     break;
@@ -67,9 +72,9 @@ public class JailDaysResolver {
         return outcome;
     }
 
-    private JailDaysOutcome jailDaysFor(final String code, final List<ResolvedResult> results) {
+    private JailDaysOutcome jailDaysFor(final String code, final List<ResolvedResult> applicableResults) {
         final List<String> references = properties.getJailDaysPromptReferences();
-        final List<String> captured = references.isEmpty() ? List.of() : results.stream()
+        final List<String> captured = references.isEmpty() ? List.of() : applicableResults.stream()
                 .filter(result -> code.equals(result.gobCode()))
                 .flatMap(result -> result.prompts().stream())
                 .filter(prompt -> references.contains(prompt.promptReference()))

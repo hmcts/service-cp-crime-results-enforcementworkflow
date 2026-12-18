@@ -254,11 +254,14 @@ class ScenarioIntegrationTest extends EmbeddedBrokerIntegrationTestBase {
         STUBS.stubFor(request.willReturn(response));
     }
 
-    /** CIMD-4256: {@code {id, shortCode, resultDefinitionGroup?, enforcerCode?, prompts?: [{reference, fixedListId}]}}. */
+    /** CIMD-4256/R21: {@code {id, shortCode, libraCode?, resultDefinitionGroup?, enforcerCode?, prompts?: [{reference, fixedListId}]}}. */
     private static String resultDefinitionBody(final String definitionId, final JsonNode definition) {
         final StringBuilder body = new StringBuilder("{\"id\":\"").append(definitionId).append('"');
         if (definition.has("shortCode")) {
             body.append(",\"shortCode\":\"").append(definition.path("shortCode").asString()).append('"');
+        }
+        if (definition.has("libraCode")) {
+            body.append(",\"libraCode\":\"").append(definition.path("libraCode").asString()).append('"');
         }
         if (definition.has("resultDefinitionGroup")) {
             body.append(",\"resultDefinitionGroup\":\"").append(definition.path("resultDefinitionGroup").asString()).append('"');

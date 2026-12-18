@@ -383,7 +383,7 @@ class HearingResultedRequestMapperTest {
         final UUID definitionId = UUID.randomUUID();
         final ReferenceDataClient referenceData = mock(ReferenceDataClient.class);
         when(referenceData.findResultDefinition(definitionId, LocalDate.of(2026, 5, 3)))
-                .thenReturn(Optional.of(new ResultDefinition("ABDC", "Enforcement", "500", List.of())));
+                .thenReturn(Optional.of(new ResultDefinition("ABDC", null, "Enforcement", "500", List.of())));
         final ResolvedCodes codes = ResolvedCodes.fromResults(List.of(
                 new ResolvedResult(null, UUID.randomUUID(), definitionId, "ABDC", "ABDC", false, LocalDate.of(2026, 5, 3))), List.of());
         final PaymentTermsProperties paymentTerms = new PaymentTermsProperties();
@@ -405,7 +405,7 @@ class HearingResultedRequestMapperTest {
         final LocalDate on = LocalDate.of(2026, 5, 3);
         final ReferenceDataClient referenceData = mock(ReferenceDataClient.class);
         when(referenceData.findResultDefinition(definitionId, on)).thenReturn(Optional.of(new ResultDefinition(
-                "BWTD", "Enforcement", null, List.of(new ResultDefinition.Prompt("enforcerCode", fixedListId)))));
+                "BWTD", null, "Enforcement", null, List.of(new ResultDefinition.Prompt("enforcerCode", fixedListId)))));
         when(referenceData.findFixedListCode(fixedListId, on, "Bail Warrant – Dated")).thenReturn(Optional.of("906"));
         final ResolvedCodes codes = ResolvedCodes.fromResults(List.of(new ResolvedResult(null, UUID.randomUUID(), definitionId, "BWTD", "BWTD",
                 false, on, List.of(new HearingResultedEvent.JudicialResultPrompt("enforcerCode", "Enforcer code", "Bail Warrant – Dated")))),
@@ -429,7 +429,7 @@ class HearingResultedRequestMapperTest {
         final LocalDate on = LocalDate.of(2026, 5, 3);
         final ReferenceDataClient referenceData = mock(ReferenceDataClient.class);
         when(referenceData.findResultDefinition(definitionId, on)).thenReturn(Optional.of(new ResultDefinition(
-                "BWTD", "Enforcement", null, List.of(new ResultDefinition.Prompt("enforcerCode", fixedListId)))));
+                "BWTD", null, "Enforcement", null, List.of(new ResultDefinition.Prompt("enforcerCode", fixedListId)))));
         final ResolvedCodes codes = ResolvedCodes.fromResults(
                 List.of(new ResolvedResult(null, UUID.randomUUID(), definitionId, "BWTD", "BWTD", false, on)), List.of());
         final PaymentTermsProperties paymentTerms = new PaymentTermsProperties();
@@ -453,7 +453,7 @@ class HearingResultedRequestMapperTest {
         final LocalDate on = LocalDate.of(2026, 5, 3);
         final ReferenceDataClient referenceData = mock(ReferenceDataClient.class);
         when(referenceData.findResultDefinition(definitionId, on))
-                .thenReturn(Optional.of(new ResultDefinition("SUMM", "Enforcement", null, List.of())));
+                .thenReturn(Optional.of(new ResultDefinition("SUMM", null, "Enforcement", null, List.of())));
         final ResolvedCodes codes = ResolvedCodes.fromResults(
                 List.of(new ResolvedResult(null, UUID.randomUUID(), definitionId, "SUMM", "SUMM", false, on)), List.of());
         final PaymentTermsProperties paymentTerms = new PaymentTermsProperties();
