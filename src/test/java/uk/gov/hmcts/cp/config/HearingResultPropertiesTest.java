@@ -9,7 +9,6 @@ import org.springframework.context.annotation.Configuration;
 
 import java.time.Duration;
 import java.util.List;
-import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -23,8 +22,6 @@ class HearingResultPropertiesTest {
     void defaults_should_be_safe() {
         runner.run(ctx -> {
             final HearingResultProperties properties = ctx.getBean(HearingResultProperties.class);
-            assertThat(properties.getResultCodeRenames()).containsExactlyInAnyOrderEntriesOf(
-                    Map.of("TFOUT", "TFOOUT", "WC", "DW", "WWDN", "WDN"));
             assertThat(properties.getNowsDataItemsByShortCode()).isEmpty();
             assertThat(properties.getStaleSendingThreshold()).isEqualTo(Duration.ofMinutes(5));
             assertThat(properties.getStaleSendingSweepInterval()).isEqualTo(Duration.ofMinutes(1));

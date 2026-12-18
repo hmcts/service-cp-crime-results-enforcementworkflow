@@ -20,9 +20,9 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * Looks up a result's shortCode in reference data: {@code GET /result-definitions/{id}?on=} with the
+ * Looks up a result's definition in reference data: {@code GET /result-definitions/{id}?on=} with the
  * vendor Accept header and CJSCPPUID (service-cp-crime-results-pcr's ReferenceDataClient convention;
- * contracts/reference-data-result-definition.md). Iteration 1 caches found shortCodes per
+ * contracts/reference-data-result-definition.md). Iteration 1 caches found definitions per
  * {@code (id, on)} in memory. A 404 is not cached, so a definition added later is picked up. Any
  * other failure throws {@link ReferenceDataUnavailableException}. The bulk {@code cacheable} load
  * comes later (research.md R4b).
@@ -76,15 +76,6 @@ public class ReferenceDataClient {
         this.restClient = restClientBuilder.baseUrl(baseUrl).build();
         this.cjscppuid = properties.getReferenceData().getCjscppuid();
         this.baseUrl = baseUrl;
-    }
-
-    /**
-     * The result definition's shortCode on the given date, or empty when reference data has no such definition (404).
-     *
-     * @throws ReferenceDataUnavailableException when reference data fails or can't be reached
-     */
-    public Optional<String> findShortCode(final UUID resultDefinitionId, final LocalDate on) {
-        return findResultDefinition(resultDefinitionId, on).map(ResultDefinition::shortCode);
     }
 
     /**
@@ -295,8 +286,8 @@ public class ReferenceDataClient {
                     .body(ResultDefinition.class);
             definition = Optional.ofNullable(fetched);
             // TEMP DIAGNOSTICS: request and answer
-            TempPayloadLog.info("Reference data GET {} (CJSCPPUID={}): shortCode={}", urlOf(resultDefinitionId, on), cjscppuid,
-                    definition.map(ResultDefinition::shortCode).orElse(null));
+            TempPayloadLog.info("Reference data GET {} (CJSCPPUID={}): shortCode={}, libraCode={}", urlOf(resultDefinitionId, on), cjscppuid,
+                    definition.map(ResultDefinition::shortCode).orElse(null), definition.map(ResultDefinition::libraCode).orElse(null));
         } catch (HttpClientErrorException.NotFound e) {
             // TEMP DIAGNOSTICS: url added
             log.warn("No reference-data result definition {} on {} (url={})", resultDefinitionId, on, urlOf(resultDefinitionId, on));

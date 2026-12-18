@@ -179,6 +179,21 @@ class JailDaysResolverTest {
         assertUnsendable(outcome, MappingFailureReason.JAIL_DAYS_CONFLICTING, "CW jail days captured with different values");
     }
 
+    // R21: cpShortCode (not the sent libraCode/gobCode) decides whether a result is CW/SC
+    @Test
+    void cw_should_still_be_detected_when_its_libra_code_differs_from_the_short_code() {
+        final JailDaysResolver resolver = new JailDaysResolver(withReference("for"));
+        final ResolvedResult result = new ResolvedResult(null, UUID.randomUUID(), UUID.randomUUID(), "CW", "COMWAR", false, ORDERED,
+                List.of(prompt("for", "20 Days")));
+        final ResolvedCodes codes = ResolvedCodes.fromResults(List.of(result), List.of());
+
+        assertThat(resolver.includesPrisonSentence(codes)).isTrue();
+        final JailDaysOutcome outcome = resolver.resolve(codes);
+
+        assertThat(outcome).isInstanceOfSatisfying(JailDaysOutcome.Resolved.class,
+                resolved -> assertThat(resolved.jailDaysByCode().get("COMWAR")).isEqualByComparingTo(BigDecimal.valueOf(20)));
+    }
+
     @Test
     void repeating_the_same_captured_value_should_still_resolve() {
         final JailDaysResolver resolver = new JailDaysResolver(withReference("for"));

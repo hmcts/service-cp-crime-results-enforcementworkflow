@@ -55,8 +55,11 @@ public abstract class WorkflowStubsIntegrationTestBase extends IntegrationTestBa
     /** The master defendant id of the enforcement fixture's defendant (distinct from its defendant id, so a mix-up fails). */
     protected static final UUID FIXTURE_MASTER_DEFENDANT_ID = UUID.fromString("5a7d2c91-6e3b-4f0a-8c4d-2b9e1f6a3d70");
     private static final JsonMapper RESULTS_MAPPER = JsonMapper.builder().build();
-    /** A fixture's {@code "${definitionId.<SHORT CODE>}"}: see {@link #processWithFreshDefinitionIds(String)}. */
-    private static final Pattern DEFINITION_ID_PLACEHOLDER = Pattern.compile("\\$\\{definitionId\\.([A-Z0-9]+)}");
+    /**
+     * A fixture's {@code "${definitionId.<SHORT CODE>}"}, optionally {@code "${definitionId.<SHORT CODE>:<LIBRA CODE>}"}
+     * (R21): see {@link #processWithFreshDefinitionIds(String)}.
+     */
+    private static final Pattern DEFINITION_ID_PLACEHOLDER = Pattern.compile("\\$\\{definitionId\\.([A-Z0-9]+)(?::([A-Z0-9]+))?}");
 
     static {
         STUBS.start();
@@ -104,7 +107,8 @@ public abstract class WorkflowStubsIntegrationTestBase extends IntegrationTestBa
         // the fixtures also share offence ids: offences recorded as sent would make the next test's share "nothing new"
         deleteRows();
         stubShortCode("11111111-1111-1111-1111-111111111111", "SC");
-        stubShortCode("22222222-2222-2222-2222-222222222222", "WC");
+        // R21: WC's libraCode is DW (CIMD-4530's formerly-hardcoded rename, now read live from reference data)
+        stubShortCodeWithLibraCode("22222222-2222-2222-2222-222222222222", "WC", "DW");
         stubGateway(GATEWAY_RESPONSE);
     }
 
@@ -131,17 +135,23 @@ public abstract class WorkflowStubsIntegrationTestBase extends IntegrationTestBa
     }
 
     /**
-     * {@link #process(String)} for a fixture whose result definition ids are {@code "${definitionId.<SHORT CODE>}"}
-     * placeholders: each becomes a new random id, stubbed in reference data to that short code. The reference data
-     * client caches short codes per definition id for the whole Spring context, so a fresh id cannot pick up a code
-     * another test stubbed. A placeholder left unreplaced is not a UUID, so the fixture fails to parse.
+     * {@link #process(String)} for a fixture whose result definition ids are {@code "${definitionId.<SHORT CODE>}"},
+     * optionally {@code "${definitionId.<SHORT CODE>:<LIBRA CODE>}"} (R21), placeholders: each becomes a new random
+     * id, stubbed in reference data to that short code (and libraCode, when given). The reference data client caches
+     * short codes per definition id for the whole Spring context, so a fresh id cannot pick up a code another test
+     * stubbed. A placeholder left unreplaced is not a UUID, so the fixture fails to parse.
      */
     protected UUID processWithFreshDefinitionIds(final String fixture) {
         final Matcher placeholder = DEFINITION_ID_PLACEHOLDER.matcher(Fixtures.json("events/" + fixture));
         final StringBuilder json = new StringBuilder();
         while (placeholder.find()) {
             final String definitionId = UUID.randomUUID().toString();
-            stubShortCode(definitionId, placeholder.group(1));
+            final String libraCode = placeholder.group(2);
+            if (libraCode != null) {
+                stubShortCodeWithLibraCode(definitionId, placeholder.group(1), libraCode);
+            } else {
+                stubShortCode(definitionId, placeholder.group(1));
+            }
             placeholder.appendReplacement(json, definitionId);
         }
         placeholder.appendTail(json);
@@ -212,6 +222,16 @@ public abstract class WorkflowStubsIntegrationTestBase extends IntegrationTestBa
                 .willReturn(aResponse().withStatus(200)
                         .withHeader("Content-Type", "application/vnd.referencedata.get-result-definition+json")
                         .withBody("{\"id\":\"" + definitionId + "\",\"shortCode\":\"" + shortCode + "\"}")));
+    }
+
+    /** R21: a result definition whose {@code libraCode} differs from its {@code shortCode}. */
+    protected static void stubShortCodeWithLibraCode(final String definitionId, final String shortCode, final String libraCode) {
+        STUBS.stubFor(get(urlPathEqualTo(DEFINITIONS + definitionId))
+                .withQueryParam("on", equalTo("2026-05-03"))
+                .withHeader("Accept", equalTo("application/vnd.referencedata.get-result-definition+json"))
+                .willReturn(aResponse().withStatus(200)
+                        .withHeader("Content-Type", "application/vnd.referencedata.get-result-definition+json")
+                        .withBody("{\"id\":\"" + definitionId + "\",\"shortCode\":\"" + shortCode + "\",\"libraCode\":\"" + libraCode + "\"}")));
     }
 
     /**
