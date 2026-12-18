@@ -50,7 +50,7 @@ class ReferenceDataClientTest {
     }
 
     @Test
-    void should_return_short_code_with_vendor_accept_and_cjscppuid_headers_when_no_libra_code() {
+    void should_return_the_result_definition_with_vendor_accept_and_cjscppuid_headers() {
         server.expect(once(), requestTo(URL))
                 .andExpect(method(GET))
                 .andExpect(header("Accept", "application/vnd.referencedata.get-result-definition+json"))
@@ -58,17 +58,19 @@ class ReferenceDataClientTest {
                 .andRespond(withSuccess("{\"id\":\"" + DEFINITION_ID + "\",\"label\":\"Committal warrant\",\"shortCode\":\"WC\",\"rank\":5}",
                         MediaType.valueOf("application/vnd.referencedata.get-result-definition+json")));
 
-        assertThat(client.findResultCode(DEFINITION_ID, ON)).contains("WC");
+        assertThat(client.findResultDefinition(DEFINITION_ID, ON)).hasValueSatisfying(
+                definition -> assertThat(definition.shortCode()).isEqualTo("WC"));
         server.verify();
     }
 
-    // R21: libraCode is preferred over shortCode when reference data has one
+    // R21: libraCode is read alongside shortCode (ResultCodeResolver prefers it, falling back to shortCode)
     @Test
-    void should_return_libra_code_when_reference_data_has_one() {
+    void should_return_the_libra_code_when_reference_data_has_one() {
         server.expect(once(), requestTo(URL))
                 .andRespond(withSuccess("{\"shortCode\":\"WC\",\"libraCode\":\"DW\"}", MediaType.APPLICATION_JSON));
 
-        assertThat(client.findResultCode(DEFINITION_ID, ON)).contains("DW");
+        assertThat(client.findResultDefinition(DEFINITION_ID, ON)).hasValueSatisfying(
+                definition -> assertThat(definition.resolvedCode()).isEqualTo("DW"));
     }
 
     // R21: a blank libraCode falls back to shortCode, same as a missing one
@@ -77,7 +79,8 @@ class ReferenceDataClientTest {
         server.expect(once(), requestTo(URL))
                 .andRespond(withSuccess("{\"shortCode\":\"WC\",\"libraCode\":\"\"}", MediaType.APPLICATION_JSON));
 
-        assertThat(client.findResultCode(DEFINITION_ID, ON)).contains("WC");
+        assertThat(client.findResultDefinition(DEFINITION_ID, ON)).hasValueSatisfying(
+                definition -> assertThat(definition.resolvedCode()).isEqualTo("WC"));
     }
 
     // CIMD-4667: courtroom OU code
@@ -129,7 +132,7 @@ class ReferenceDataClientTest {
     void not_found_should_return_empty() {
         server.expect(requestTo(URL)).andRespond(withStatus(NOT_FOUND));
 
-        assertThat(client.findResultCode(DEFINITION_ID, ON)).isEmpty();
+        assertThat(client.findResultDefinition(DEFINITION_ID, ON)).isEmpty();
     }
 
     @Test
@@ -137,8 +140,10 @@ class ReferenceDataClientTest {
         server.expect(once(), requestTo(URL))
                 .andRespond(withSuccess("{\"shortCode\":\"WC\"}", MediaType.APPLICATION_JSON));
 
-        assertThat(client.findResultCode(DEFINITION_ID, ON)).contains("WC");
-        assertThat(client.findResultCode(DEFINITION_ID, ON)).contains("WC");
+        assertThat(client.findResultDefinition(DEFINITION_ID, ON)).hasValueSatisfying(
+                definition -> assertThat(definition.shortCode()).isEqualTo("WC"));
+        assertThat(client.findResultDefinition(DEFINITION_ID, ON)).hasValueSatisfying(
+                definition -> assertThat(definition.shortCode()).isEqualTo("WC"));
         server.verify(); // exactly one HTTP call
     }
 
@@ -146,22 +151,22 @@ class ReferenceDataClientTest {
     void server_error_should_throw_reference_data_unavailable() {
         server.expect(requestTo(URL)).andRespond(withStatus(SERVICE_UNAVAILABLE));
 
-        assertThatThrownBy(() -> client.findResultCode(DEFINITION_ID, ON)).isInstanceOf(ReferenceDataUnavailableException.class);
+        assertThatThrownBy(() -> client.findResultDefinition(DEFINITION_ID, ON)).isInstanceOf(ReferenceDataUnavailableException.class);
     }
 
     @Test
     void transport_failure_should_throw_reference_data_unavailable() {
         server.expect(requestTo(URL)).andRespond(withException(new java.net.SocketTimeoutException("Read timed out")));
 
-        assertThatThrownBy(() -> client.findResultCode(DEFINITION_ID, ON)).isInstanceOf(ReferenceDataUnavailableException.class);
+        assertThatThrownBy(() -> client.findResultDefinition(DEFINITION_ID, ON)).isInstanceOf(ReferenceDataUnavailableException.class);
     }
 
     @Test
     void not_found_should_not_be_cached() {
         server.expect(times(2), requestTo(URL)).andRespond(withStatus(NOT_FOUND));
 
-        assertThat(client.findResultCode(DEFINITION_ID, ON)).isEmpty();
-        assertThat(client.findResultCode(DEFINITION_ID, ON)).isEmpty();
+        assertThat(client.findResultDefinition(DEFINITION_ID, ON)).isEmpty();
+        assertThat(client.findResultDefinition(DEFINITION_ID, ON)).isEmpty();
         server.verify(); // both calls reached reference data
     }
 
@@ -199,17 +204,6 @@ class ReferenceDataClientTest {
             assertThat(definition.enforcerCode()).isEmpty();
             assertThat(definition.prompts()).isEmpty();
         });
-    }
-
-    // CIMD-4256: findResultCode and findResultDefinition share the same cached call
-    @Test
-    void short_code_and_result_definition_lookups_should_share_the_cache() {
-        server.expect(once(), requestTo(URL)).andRespond(withSuccess("{\"shortCode\":\"WC\"}", MediaType.APPLICATION_JSON));
-
-        assertThat(client.findResultCode(DEFINITION_ID, ON)).contains("WC");
-        assertThat(client.findResultDefinition(DEFINITION_ID, ON)).hasValueSatisfying(
-                definition -> assertThat(definition.shortCode()).isEqualTo("WC"));
-        server.verify(); // exactly one HTTP call
     }
 
     // CIMD-4256/CIMD-4456: the fixed-list lookup an enforcerCode prompt's fixedListId points at. The full 15-element
@@ -311,7 +305,7 @@ class ReferenceDataClientTest {
     void server_error_should_log_status_and_url_without_body(final CapturedOutput output) {
         server.expect(requestTo(URL)).andRespond(withStatus(SERVICE_UNAVAILABLE).body("defendant Edward Harrison"));
 
-        assertThatThrownBy(() -> client.findResultCode(DEFINITION_ID, ON)).isInstanceOf(ReferenceDataUnavailableException.class);
+        assertThatThrownBy(() -> client.findResultDefinition(DEFINITION_ID, ON)).isInstanceOf(ReferenceDataUnavailableException.class);
         assertThat(withoutTempDiagnostics(output.getAll()))
                 .contains("HTTP 503 Service Unavailable (url=" + URL)
                 .contains("at uk.gov.hmcts.cp.client.ReferenceDataClient")
@@ -323,7 +317,7 @@ class ReferenceDataClientTest {
     void transport_failure_should_log_url_and_root_cause(final CapturedOutput output) {
         server.expect(requestTo(URL)).andRespond(withException(new java.net.SocketTimeoutException("Read timed out")));
 
-        assertThatThrownBy(() -> client.findResultCode(DEFINITION_ID, ON)).isInstanceOf(ReferenceDataUnavailableException.class);
+        assertThatThrownBy(() -> client.findResultDefinition(DEFINITION_ID, ON)).isInstanceOf(ReferenceDataUnavailableException.class);
         assertThat(withoutTempDiagnostics(output.getAll()))
                 .contains("url=" + URL)
                 .contains("ResourceAccessException")

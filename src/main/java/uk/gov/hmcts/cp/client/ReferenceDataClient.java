@@ -79,17 +79,6 @@ public class ReferenceDataClient {
     }
 
     /**
-     * The result definition's {@code libraCode} on the given date, falling back to its {@code shortCode} when
-     * reference data has no {@code libraCode} for it (blank or absent), or empty when reference data has no such
-     * definition at all (404).
-     *
-     * @throws ReferenceDataUnavailableException when reference data fails or can't be reached
-     */
-    public Optional<String> findResultCode(final UUID resultDefinitionId, final LocalDate on) {
-        return findResultDefinition(resultDefinitionId, on).map(ResultDefinition::resolvedCode);
-    }
-
-    /**
      * The result definition in full (CIMD-4256: {@code resultDefinitionGroup}, a direct {@code enforcerCode} and its
      * {@code prompts}, alongside {@code shortCode}), or empty when reference data has none (404). Cached per
      * {@code (id, on)}; a 404 is not cached, so a definition added later is picked up.
