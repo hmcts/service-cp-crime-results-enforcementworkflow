@@ -112,6 +112,36 @@ takes GOB's `NowsDataItemName` values; an unknown name stops the service at star
 requests nothing, so `nowsDataRequest` is left out. The table's "Defendant Account" is the account number, so it is
 requested as "Account Number", also by the warrant rows (BA, 2026-11-20); LATG and LATR are descoped.
 
+### Hearing confirmed intake (feature 007, `specs/007-hearing-confirmed-to-workflow`)
+
+Listing's `public.listing.hearing-confirmed` and `public.listing.hearing-updated` events, moved **as is** from the
+enforcement gateway: for each enforcement case on the hearing (Progression case query, prosecuting authority
+`ENFORCEMENT_AUTHORITY_CODE`, case URN required) the workflow sends one `ConfirmedHearing` (case URN, courtroom OU code
+from reference data or the court centre code, date and `HH:mm` time of the earliest sitting day in UK time) to the
+gateway's `POST /confirmedHearing`, which forwards it unchanged to APIM/Libra. Today's known gaps are kept on purpose
+(feature 008 changes them): a failed Progression lookup counts as "not an enforcement case", a failed send is only
+logged, and every message is acknowledged.
+
+- **Runs** under the `docker` profile with the workflow's JMS listeners (`ARTEMIS_LISTENER_ENABLED`, default `true`),
+  as it did in the gateway. When it runs, `PROGRESSION_URL` / `PROGRESSION_CJSCPPUID` (**required**), the broker URL and
+  the topic are checked at startup; the startup line says `hearingConfirmedIntake=running|stopped`. An umbrella enforcement
+  feature flag that keeps all CCT-1222 enforcement logic off until go-live is planned with feature 008 (exception
+  handling).
+- **Own subscription**: the intake's durable subscription on `public.event` is
+  `service-cp-crime-results-enforcementworkflow.hearing-confirmed` (client id and subscription name, set in `cp.hearing-confirmed.*`),
+  selector `CPPNAME IN ('public.listing.hearing-confirmed','public.listing.hearing-updated')`. Its client id differs
+  from the workflow's other listener, and the broker lets only one connection use it at a time: one replica. Changing
+  the names or the selector creates a new subscription; delete the old one on the broker, or it keeps collecting events.
+- **Timeouts**: `HEARING_CONFIRMED_CONNECT_TIMEOUT_MS` / `HEARING_CONFIRMED_READ_TIMEOUT_MS` (default `10000`, the
+  gateway's values) for the Progression and courtroom lookups.
+- **Switch-over**: the enforcement gateway version of this feature no longer has the listener, so the workflow takes
+  over where the two are deployed together ([quickstart §4](specs/007-hearing-confirmed-to-workflow/quickstart.md)).
+  STE: deploy both together; check `hearingConfirmedIntake=running` at startup; delete the gateway's old subscription
+  `service-cp-crime-results-enforcementgateway.hearing-allocation` on the broker; then one "Enforcement gateway confirmedHearing
+  accepted for caseUrn …" for a new test hearing.
+- **Roll back**: redeploy the previous gateway and workflow images with their previous values. The subscription keeps
+  the events in between.
+
 ## Running locally
 
 See [`quickstart.md`](specs/001-cimd-4246-hearing-resulted-to-libra/quickstart.md) for the full steps, and

@@ -101,5 +101,5 @@ Stage 5 — see the Hard rules.
 <!-- SPECKIT START -->
 For additional context about technologies to be used, project structure,
 shell commands, and other important information, read the current plan:
-`specs/005-cimd-4548-4543-enforcement-result-notification/plan.md`
+`specs/007-hearing-confirmed-to-workflow/plan.md`
 <!-- SPECKIT END -->

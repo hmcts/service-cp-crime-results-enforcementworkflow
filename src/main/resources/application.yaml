@@ -57,6 +57,25 @@ cp:
     # feature 003 research R12: consumed by cpp-context-hearing-nows; must not start with public.results
     gob-data-event-name: public.enforcementworkflow.enforcement-nows-data-ready
     # The event carries no _metadata.context.user: hearing-nows then acts as its own context system user (CppEnvelope)
+  # Hearing confirmed intake (feature 007): Listing's hearing-confirmed / hearing-updated events, moved as is from the
+  # enforcement gateway (active only under the 'docker' profile, on cp.messaging.public-event-topic). It starts with the
+  # workflow's JMS listeners (spring.jms.listener.auto-startup, ARTEMIS_LISTENER_ENABLED). The umbrella enforcement
+  # feature flag that keeps all CCT-1222 enforcement logic off until go-live is planned with feature 008.
+  hearing-confirmed:
+    # The intake's own durable subscription on public.event (research R2): the client id plus the subscription name
+    # identify it on the broker, and the broker lets only one connection use the client id at a time (one replica). The
+    # client id must differ from spring.jms.client-id above (the workflow's other listener). Don't change these three
+    # values casually: a new name or selector creates a new subscription, and the old one keeps collecting events until
+    # it is deleted on the broker.
+    client-id: service-cp-crime-results-enforcementworkflow.hearing-confirmed
+    subscription-name: service-cp-crime-results-enforcementworkflow.hearing-confirmed
+    selector: "CPPNAME IN ('public.listing.hearing-confirmed','public.listing.hearing-updated')"
+    # Timeouts of the intake's Progression case query and courtroom lookup (RestClientConfig.hearingConfirmedRestClientBuilder;
+    # the values the enforcement gateway used). Progression and Reference Data hosts and system users are the workflow's
+    # cp.progression.* and cp.reference-data.* (PROGRESSION_* and REFERENCEDATA_*).
+    http-client:
+      connect-timeout-ms: ${HEARING_CONFIRMED_CONNECT_TIMEOUT_MS:10000}
+      read-timeout-ms: ${HEARING_CONFIRMED_READ_TIMEOUT_MS:10000}
   # Notifications from the results-processing Function App (feature 003, research R2, R10)
   notification:
     # CJSCPPUIDs allowed to notify; empty closes the endpoint

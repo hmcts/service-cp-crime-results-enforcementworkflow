@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<!-- claude-artifact: created=2026-12-21 project=service-cp-crime-results-enforcementworkflow kind=plan -->
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Hearing Confirmed Move Plan</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#071210; --panel:#0c1c19; --panel-2:#103029; --edge:#1d4038;
+    --txt:#9fc7bd; --txt-hi:#e8fff7; --muted:#7fa59b;
+    --teal:#2fe6b6; --teal-dim:#179e7c; --cyan:#46d6ff; --gold:#ffce5c; --done:#2fe6b6; --rose:#ff6b8a;
+  }
+  *{margin:0;padding:0;box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{background:radial-gradient(1000px 500px at 90% -10%,rgba(47,230,182,.07),transparent),var(--bg);
+    color:var(--txt);font-family:'Manrope',system-ui,sans-serif;font-size:15px;line-height:1.65}
+  .wrap{max-width:960px;margin:0 auto;padding:44px 20px 110px}
+  .mono,code{font-family:'JetBrains Mono',monospace}
+  code{font-size:12.5px;color:var(--txt-hi);background:rgba(70,214,255,.07);padding:1px 5px;border-radius:4px;overflow-wrap:anywhere}
+
+  header{margin-bottom:34px}
+  .kicker{font:700 11px/1.4 'JetBrains Mono',monospace;letter-spacing:3px;text-transform:uppercase;color:var(--teal-dim)}
+  h1{color:var(--txt-hi);font-size:clamp(26px,4.4vw,40px);font-weight:800;letter-spacing:-.5px;margin:12px 0 8px}
+  h2{color:var(--txt-hi);font-size:20px;font-weight:800;margin:38px 0 14px}
+  .sub{color:var(--muted);max-width:70ch}
+  .sub b{color:var(--txt-hi)}
+
+  .overall{margin-top:24px;background:var(--panel);border:1px solid var(--edge);border-radius:12px;padding:16px 20px}
+  .overall .top{display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px;font-size:13px;margin-bottom:10px}
+  .overall .top b{color:var(--txt-hi)}
+  .track{height:10px;border-radius:6px;background:#0a1714;overflow:hidden;border:1px solid var(--edge)}
+  .fill{height:100%;width:0;border-radius:6px;background:linear-gradient(90deg,var(--teal-dim),var(--teal));animation:grow 1.4s ease forwards}
+  @keyframes grow{to{width:var(--w,0%)}}
+
+  .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-top:14px}
+  .stat{background:var(--panel);border:1px solid var(--edge);border-radius:10px;padding:12px 14px}
+  .stat .n{font:800 24px/1.1 'Manrope',sans-serif;color:var(--txt-hi)}
+  .stat .l{font-size:12px;color:var(--muted)}
+
+  .flow{background:var(--panel);border:1px solid var(--edge);border-radius:12px;padding:16px 18px;overflow-x:auto}
+  .flow pre{font:12.5px/1.6 'JetBrains Mono',monospace;color:var(--txt);white-space:pre}
+  .flow .w{color:var(--cyan)} .flow .h{color:var(--teal)} .flow .d{color:var(--gold)}
+
+  .phase{position:relative;padding:0 0 14px 46px;margin-bottom:8px}
+  .phase::before{content:"";position:absolute;left:15px;top:6px;bottom:-8px;width:2px;background:var(--edge)}
+  .phase:last-of-type::before{display:none}
+  .phase>.pin{position:absolute;left:0;top:2px;width:32px;height:32px;border-radius:50%;background:var(--panel-2);
+    border:2px solid var(--teal-dim);display:grid;place-items:center;font:700 13px 'JetBrains Mono',monospace;color:var(--teal);z-index:2}
+  .phase.mvp>.pin{border-color:var(--teal);box-shadow:0 0 0 4px rgba(47,230,182,.15)}
+  .phase .card{background:var(--panel);border:1px solid var(--edge);border-radius:12px;padding:18px 20px;margin-left:4px}
+  .phase.mvp .card{border-color:var(--teal-dim)}
+  .ph-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:6px}
+  .ph-head h3{font-size:17px;color:var(--txt-hi);font-weight:700}
+  .tag{font:600 10.5px/1 'JetBrains Mono',monospace;letter-spacing:.5px;padding:5px 9px;border-radius:20px;border:1px solid currentColor}
+  .tag.t{color:var(--cyan)} .tag.o{color:var(--gold)} .tag.now{color:var(--teal);background:rgba(47,230,182,.1)} .tag.r{color:var(--rose)}
+  .ph-desc{font-size:14px;margin-bottom:12px}
+
+  ul.tasks{list-style:none;margin:6px 0 12px}
+  ul.tasks li{display:flex;align-items:flex-start;gap:10px;padding:5px 0;font-size:14px}
+  ul.tasks .box{width:18px;height:18px;border-radius:5px;border:1.5px solid var(--edge);flex-shrink:0;margin-top:3px}
+  ul.tasks li b{color:var(--txt-hi)}
+  .repo{font:700 10px/1 'JetBrains Mono',monospace;padding:3px 6px;border-radius:4px;margin-right:2px;vertical-align:1px}
+  .repo.w{background:rgba(70,214,255,.15);color:var(--cyan)}
+  .repo.d{background:rgba(255,206,92,.15);color:var(--gold)} .repo.h{background:rgba(47,230,182,.15);color:var(--teal)}
+
+  .milestone{display:inline-flex;align-items:center;gap:8px;margin-top:4px;color:var(--gold);font-size:13px;font-weight:600}
+  .milestone::before{content:"◆";color:var(--gold)}
+
+  table{width:100%;border-collapse:collapse;font-size:13.5px;background:var(--panel);border:1px solid var(--edge);border-radius:12px;overflow:hidden}
+  .tbl{overflow-x:auto;border-radius:12px}
+  th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--edge);vertical-align:top}
+  th{color:var(--txt-hi);font-size:12px;letter-spacing:.5px;text-transform:uppercase;background:var(--panel-2)}
+  tr:last-child td{border-bottom:none}
+  .sev{font:700 11px 'JetBrains Mono',monospace}
+  .sev.m{color:var(--gold)} .sev.ok{color:var(--teal)} .sev.b{color:var(--rose)}
+
+  .gate{background:linear-gradient(135deg,rgba(255,206,92,.08),transparent);border:1px solid #6b5520;border-radius:12px;padding:18px 20px}
+  .gate h3{color:var(--gold);font-size:16px;margin-bottom:8px}
+  .gate li{margin:4px 0 4px 18px;font-size:14px}
+
+  footer{margin-top:44px;padding-top:16px;border-top:1px solid var(--edge);color:var(--muted);
+    font:500 12px 'JetBrains Mono',monospace;letter-spacing:.5px;overflow-wrap:anywhere}
+  @media (max-width:560px){ .phase{padding-left:38px} .phase>.pin{width:28px;height:28px} .phase::before{left:13px} }
+  .note{background:var(--panel);border:1px solid var(--edge);border-left:3px solid var(--rose);border-radius:10px;padding:14px 18px;font-size:14px}
+  .note b{color:var(--txt-hi)}
+
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="kicker">Implementation Plan · CCT-1222 / CIMD-4531 · feature 007 · implemented, not committed</div>
+    <h1>Move hearing confirmed from the enforcement gateway to the workflow, as is</h1>
+    <p class="sub">The <b>enforcement workflow (W)</b> takes over the listing <code>hearing-confirmed</code> / <code>hearing-updated</code> events, the Progression and Reference Data lookups and the enforcement-case decision, <b>copied from the gateway with no behaviour change</b>. The <b>gateway (G)</b> keeps only the forward of <code>ConfirmedHearing</code> to APIM/Libra on its contract endpoint <code>POST /confirmedHearing</code>. The intake is behind a flag, off by default; each environment switches over by two values changes in <code>cpp-aks-deploy</code>. Exception handling (retries, parking, failure kinds) stays in feature 008, regenerated after this one is merged.</p>
+    <div class="overall" style="--w:95%">
+      <div class="top"><span>Overall progress</span><b>36 of 38 tasks done · 2026-12-21 · implemented; STE deployment and contract version pending</b></div>
+      <div class="track"><div class="fill"></div></div>
+    </div>
+    <div class="stats">
+      <div class="stat"><div class="n">38</div><div class="l">tasks in 7 phases</div></div>
+      <div class="stat"><div class="n">4</div><div class="l">user stories (US1–US3 = P1)</div></div>
+      <div class="stat"><div class="n">16/16</div><div class="l">requirements with tasks</div></div>
+      <div class="stat"><div class="n">0</div><div class="l">open findings (analysis run 2)</div></div>
+    </div>
+  </header>
+
+  <h2>How it works after the move</h2>
+  <div class="flow" role="img" aria-label="Listing events reach the workflow through the gateway's existing durable subscription. The workflow looks up Progression and Reference Data, decides whether the case is an enforcement case and posts ConfirmedHearing to the gateway, which forwards it unchanged to APIM and Libra.">
+<pre>Artemis public.event  (CPPNAME IN hearing-confirmed, hearing-updated)
+  └─ durable subscription <span class="d">service-cp-crime-results-enforcementworkflow.hearing-confirmed</span>  (the intake's own; the gateway's selector)
+       └─ <span class="w">W</span> HearingConfirmedEventListener           (starts with the workflow's JMS listeners)
+            └─ EnforcementHearingConfirmationService   (copied: same rules, same known gaps)
+                 ├─ Progression  GET prosecutioncases/{caseId}   any failure → empty → not enforcement
+                 ├─ enforcement? prosecutionAuthorityOUCode == GAPGD00, caseURN required
+                 ├─ Reference Data courtroom OU code (once per event, fallback court centre code)
+                 └─ POST ConfirmedHearing → <span class="h">G</span> /confirmedHearing  (in-cluster)  → APIM → Libra
+                      failure → only logged; message always acknowledged (as today)</pre>
+  </div>
+
+  <h2>Phases</h2>
+
+  <div class="phase mvp"><div class="pin">1</div><div class="card">
+    <div class="ph-head"><h3>Setup · plan and contract</h3><span class="tag now mono">T001–T002</span></div>
+    <div class="ph-desc">This artefact (gates all code). Contract: document the <code>502</code> <code>ErrorResponse</code> on <code>POST /confirmedHearing</code>; no schema change (R8).</div>
+    <ul class="tasks"><li><span class="box"></span><span><b>T001</b> · this plan</span></li><li><span class="box"></span><span><span class="repo d">C</span><b>T002</b> · <code>openapi-spec.yml</code> 502 + description</span></li></ul>
+  </div></div>
+
+  <div class="phase mvp"><div class="pin">2</div><div class="card">
+    <div class="ph-head"><h3>Foundational (workflow)</h3><span class="tag now mono">T003–T006</span></div>
+    <div class="ph-desc">Copy <code>ConfirmedHearingEvent</code> and <code>ProsecutionCaseDetails</code> unchanged; add <code>cp.hearing-confirmed.*</code> (client id, subscription name, selector with the gateway's exact values); copy the 21 scenario folders to <code>src/test/resources/hearing-confirmed-scenarios/</code>.</div>
+  </div></div>
+
+  <div class="phase mvp"><div class="pin">3</div><div class="card">
+    <div class="ph-head"><h3>US1 · Libra gets the same confirmations, now sent from the workflow</h3><span class="tag now mono">T007–T017 · P1 · MVP</span></div>
+    <div class="ph-desc">Tests first (ported client, service and listener tests; scenario IT; embedded-broker listener IT). Then the copied <code>ProsecutionCaseClient</code> and <code>CourtroomOuCodeClient</code>, <code>EnforcementGatewayClient.confirmHearing</code>, the copied service, JMS config and listener, and startup checks when the intake runs.</div>
+    <span class="milestone">Workflow PR: intake present, off by default</span>
+  </div></div>
+
+  <div class="phase"><div class="pin">4</div><div class="card">
+    <div class="ph-head"><h3>US2 · today's failure behaviour kept, for review</h3><span class="tag t mono">T018–T020 · P1</span></div>
+    <div class="ph-desc">Malformed and non-text messages logged once and acknowledged; scenarios for Progression failure, case not found, send failure not retried; a "known gaps, changed by 008" javadoc note.</div>
+  </div></div>
+
+  <div class="phase"><div class="pin">5</div><div class="card">
+    <div class="ph-head"><h3>US3 · the gateway only forwards</h3><span class="tag t mono">T021–T027 · P1 · gateway PR</span></div>
+    <div class="ph-desc"><code>postConfirmedHearing</code> implemented: body forwarded unchanged with the subscription key, 200 on success, one <code>502</code> for any Libra failure (as <code>/hearingResulted</code>). The listener stays and still works until switch-over.</div>
+    <span class="milestone">One gateway PR with the clean-up (T033–T034), developer decision 2026-12-21</span>
+  </div></div>
+
+  <div class="phase"><div class="pin">6</div><div class="card">
+    <div class="ph-head"><h3>US4 · switch-over with no loss and no duplicates</h3><span class="tag o mono">T028–T034 · P2 · includes cpp-aks-deploy</span></div>
+    <div class="ph-desc">Intake-off IT; restart-with-waiting-events IT; a second connection with the intake's client id is refused. README. Gateway clean-up in the same PR (listener, service, lookups, settings removed); STE values: gateway listener settings removed.</div>
+  </div></div>
+
+  <div class="phase"><div class="pin">7</div><div class="card">
+    <div class="ph-head"><h3>Polish</h3><span class="tag r mono">T035–T038 · TEMP DIAGNOSTICS rollback is a release blocker</span></div>
+    <div class="ph-desc">Both builds on the new contract draft (fixed before release); full <code>./gradlew clean build</code> with PMD in both repos; file-by-file <code>diff</code> of every copied class against its gateway original, each difference with its reason, in the PR description; no new TEMP DIAGNOSTICS.</div>
+  </div></div>
+
+  <h2>Deployment changes (<code>cpp-aks-deploy</code>, PRs raised by the developer)</h2>
+  <div class="tbl"><table>
+   <tr><th>When</th><th>File</th><th>Change</th><th>Task</th></tr>
+   <tr><td>With the workflow PR</td><td><code>group_vars/ste/resultsenforcementworkflow-service_values.yaml.j2</code></td><td>Comment only: everything the flow needs is already set in STE (no intake flag).</td><td class="mono">T031</td></tr>
+   <tr><td>With the workflow PR</td><td><code>group_vars/resultsenforcementworkflow-service_values.yaml.j2</code></td><td><code>replicaCount: 1</code> comment: the intake holds a second fixed client id.</td><td class="mono">T031</td></tr>
+   <tr><td>Deploy</td><td><code>helmsman_vars/&lt;env&gt;.env</code></td><td>The gateway and the workflow images together (STE).</td><td class="mono">T031</td></tr>
+   <tr><td>With both PRs</td><td><code>group_vars/ste/resultsenforcementgateway-service_values.yaml.j2</code></td><td>Remove <code>ARTEMIS_LISTENER_ENABLED</code>, <code>PROGRESSION_*</code>, <code>REFERENCEDATA_*</code>. Shared gateway values: comments only; SIT values cleaned up with the SIT release (the release branch is discarded).</td><td class="mono">T034</td></tr>
+  </table></div>
+
+  <h2>Switch-over per environment</h2>
+  <div class="tbl"><table>
+   <tr><th>Environment</th><th>Today</th><th>Plan</th></tr>
+   <tr><td><b>STE</b></td><td>Gateway listener on; workflow deployed</td><td>Deploy both together (T032); confirm one new test hearing. Old test events may be handled late or purged.</td></tr>
+   <tr><td><b>SIT</b></td><td>Not deployed (the gateway release branch is discarded)</td><td>Later: gateway and workflow together, behind the umbrella enforcement feature flag (008); then SIT's old gateway values go.</td></tr>
+   <tr><td><b>Production</b></td><td>Gateway passive; workflow not deployed</td><td>Nothing in 007.</td></tr>
+  </table></div>
+  <p class="sub" style="margin-top:12px"><b>Roll back</b>: redeploy the previous gateway and workflow images with their previous STE values. The previous gateway recreates its old subscription; events in between are STE test events. Only one connection can use the intake's client id.</p>
+
+  <h2>Decisions this plan rests on</h2>
+  <ul class="tasks">
+   <li><span class="box"></span><span><b>No behaviour change</b> (developer, 2026-12-17): same rules, outcomes and known gaps; exception handling stays in 008</span></li>
+   <li><span class="box"></span><span><b>Own subscription</b> (R2, revised 2026-12-22): the intake uses <code>service-cp-crime-results-enforcementworkflow.hearing-confirmed</code>; the gateway's old STE subscription is deleted at deployment</span></li>
+   <li><span class="box"></span><span>Workflow → gateway over the in-cluster Service (same as <code>/hearingResulted</code>); the gateway's ingress route stays inert (FR-013)</span></li>
+   <li><span class="box"></span><span>One gateway PR: forward and clean-up together (developer decision 2026-12-21: this branch is not on SIT yet; STE test events are disposable) (FR-014)</span></li>
+   <li><span class="box"></span><span>Branches: workflow <code>team/CCT-1222</code>; gateway and contract <code>team/CCT-1222-V2</code>; dev branches and PRs by the developer. Jira CIMD-4531</span></li>
+  </ul>
+
+  <h2>Recorded differences from the gateway (listed per file in the PR, T037)</h2>
+  <div class="tbl"><table>
+   <tr><th>Difference</th><th>Why</th><th>Effect on outcome</th></tr>
+   <tr><td>Sends to the gateway, not to APIM</td><td>The point of the move (R9)</td><td>None: the gateway forwards the same body</td></tr>
+   <tr><td>Log wording of the send ("Enforcement gateway confirmedHearing …")</td><td>The target changed (R9)</td><td>None</td></tr>
+   <tr><td>Settings under <code>cp.hearing-confirmed.*</code>; no intake flag (starts with the workflow's listeners, as in the gateway)</td><td>The workflow's naming; the umbrella feature flag comes with 008 (R3)</td><td>None; values identical</td></tr>
+   <tr><td>Progression and courtroom lookups: the gateway's clients copied unchanged (<code>CourtroomOuCodeClient</code> renamed), on the gateway's own client builder (10 s / 10 s)</td><td>Implementation review 2026-12-21: no difference at all (R4, R5)</td><td>None</td></tr>
+   <tr><td>Forward answers one <code>502</code> for any Libra failure</td><td>Same as <code>/hearingResulted</code> today</td><td>The workflow logs it, as the gateway logged a failed send</td></tr>
+  </table></div>
+
+  <h2>Open points and prerequisites</h2>
+  <div class="tbl"><table>
+   <tr><th>ID</th><th>Item</th><th>Blocks</th><th>Owner</th></tr>
+   <tr><td class="mono">SIT</td><td>Release this gateway version to SIT together with the workflow (database, secrets, managed identity, settings): outside this feature</td><td>SIT only</td><td>Team / platform</td></tr>
+   <tr><td class="mono">R4</td><td>The workflow's <code>PROGRESSION_CJSCPPUID</code> may call <code>progression.query.case</code> (STE uses the same Vault secret as the gateway)</td><td>Switch-over check</td><td>Developer, at deploy</td></tr>
+   <tr><td class="mono">R2</td><td>One live Artemis broker for <code>public.event</code> per environment</td><td>Switch-over check</td><td>Developer, at deploy</td></tr>
+  </table></div>
+
+  <div class="gate" style="margin-top:26px">
+    <h3>Stage 5 gate</h3>
+    <ul>
+      <li>Spec, plan and tasks analysed: run 2 READY (0 critical / high); updated 2026-12-21 with the deployment side, no requirement changed</li>
+      <li>Constitution 1.2.2; deviations recorded in plan.md</li>
+      <li>Developer review of this artefact before T002 starts</li>
+    </ul>
+  </div>
+  <footer>specs/007-hearing-confirmed-to-workflow · synthetic data only · no commits or pushes by the agent</footer>
+</div>
+</body>
+</html>
