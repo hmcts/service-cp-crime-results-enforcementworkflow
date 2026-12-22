@@ -7,12 +7,14 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.ResourceAccessException;
+import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientResponseException;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 import uk.gov.hmcts.cp.config.PayloadJson;
 import uk.gov.hmcts.cp.openapi.api.EnforcementHearingApi;
+import uk.gov.hmcts.cp.openapi.model.ConfirmedHearing;
 import uk.gov.hmcts.cp.openapi.model.HearingResultedRequest;
 import uk.gov.hmcts.cp.openapi.model.HearingResultedResponse;
 import uk.gov.hmcts.cp.diagnostics.TempPayloadLog;
@@ -39,6 +41,11 @@ import java.net.http.HttpConnectTimeoutException;
  * Only the outcome is logged. TEMP DIAGNOSTICS (test environments only, to be removed before release to higher
  * environments): failures also log the url, the exception message, root cause and stack trace, and for an error
  * response the gateway's message and Libra's errorDescription (log only, never stored); see {@link TempDiagnostics}.
+ * <p>
+ * Feature 007: {@link #confirmHearing} calls the gateway's {@code POST /confirmedHearing} for the hearing confirmed flow,
+ * moved as is from the gateway's {@code LibraClient.confirmHearing} (research R9): it never throws, returns whether the
+ * gateway accepted the confirmation, and logs the caseUrn with the status or the exception class only, never a body.
+ * It adds no TEMP DIAGNOSTICS logging.
  */
 @Slf4j
 @Component
@@ -115,6 +122,38 @@ public class EnforcementGatewayClient {
             result = new GatewayResult.Failure(null, OUTCOME_UNKNOWN_ERROR + ": " + e.getClass().getSimpleName());
         }
         return result;
+    }
+
+    /**
+     * Sends one hearing confirmation to the gateway, which forwards it unchanged to APIM/Libra. Never throws: a
+     * non-2xx answer or no answer is logged and returns {@code false}; it is not retried (feature 007, as today).
+     */
+    public boolean confirmHearing(final ConfirmedHearing confirmedHearing) {
+        boolean accepted = false;
+        try {
+            final ResponseEntity<Void> reply = restClient.post()
+                    .uri(EnforcementHearingApi.PATH_POST_CONFIRMED_HEARING)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body(PayloadJson.MAPPER.writeValueAsString(confirmedHearing))
+                    .retrieve()
+                    .toBodilessEntity();
+            accepted = reply.getStatusCode().is2xxSuccessful();
+            if (accepted) {
+                log.info("Enforcement gateway confirmedHearing accepted for caseUrn {} (HTTP {})",
+                        confirmedHearing.getCaseUrn(), reply.getStatusCode().value());
+            } else {
+                log.error("Enforcement gateway confirmedHearing failed for caseUrn {} with HTTP {}",
+                        confirmedHearing.getCaseUrn(), reply.getStatusCode().value());
+            }
+        } catch (final RestClientResponseException e) {
+            // status only: the error body can echo payload values (constitution IV)
+            log.error("Enforcement gateway confirmedHearing failed for caseUrn {} with HTTP {}",
+                    confirmedHearing.getCaseUrn(), e.getStatusCode().value());
+        } catch (final RestClientException e) {
+            log.error("Enforcement gateway confirmedHearing failed for caseUrn {}: {}",
+                    confirmedHearing.getCaseUrn(), e.getClass().getSimpleName());
+        }
+        return accepted;
     }
 
     /** Null when the 2xx body is empty or not a HearingResultedResponse; the raw body is still stored. */

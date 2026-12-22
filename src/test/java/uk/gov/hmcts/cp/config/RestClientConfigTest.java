@@ -73,4 +73,38 @@ class RestClientConfigTest {
     private static Duration duration(final PropertySource<?> yaml, final String name) {
         return DurationStyle.detectAndParse(String.valueOf(yaml.getProperty(name)));
     }
+
+    // ---- Feature 007: the hearing confirmed lookups use the gateway's own builder and settings, unchanged ----
+
+    @Test
+    void hearing_confirmed_builder_should_apply_its_read_timeout() {
+        final WireMockServer slow = new WireMockServer(wireMockConfig().dynamicPort().http2PlainDisabled(true));
+        slow.start();
+        try {
+            slow.stubFor(get(urlEqualTo("/slow")).willReturn(aResponse().withStatus(200).withFixedDelay(3000)));
+            final RestClient.Builder builder = config.hearingConfirmedRestClientBuilder(1000, 300);
+            final long start = System.nanoTime();
+            assertThatThrownBy(() -> builder.baseUrl(slow.baseUrl()).build().get().uri("/slow").retrieve().toBodilessEntity())
+                    .isInstanceOf(ResourceAccessException.class);
+            assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(Duration.ofMillis(2500));
+        } finally {
+            slow.stop();
+        }
+    }
+
+    // the packaged intake settings: the gateway's timeouts under the intake's own variables, the intake's own subscription
+    // identity (distinct from spring.jms.client-id) and the selector; no intake flag
+    @Test
+    void hearing_confirmed_settings_should_be_as_packaged() throws IOException {
+        final PropertySource<?> yaml = new YamlPropertySourceLoader()
+                .load("application", new ClassPathResource("application.yaml")).getFirst();
+
+        assertThat(yaml.getProperty("cp.hearing-confirmed.http-client.connect-timeout-ms")).isEqualTo("${HEARING_CONFIRMED_CONNECT_TIMEOUT_MS:10000}");
+        assertThat(yaml.getProperty("cp.hearing-confirmed.http-client.read-timeout-ms")).isEqualTo("${HEARING_CONFIRMED_READ_TIMEOUT_MS:10000}");
+        assertThat(yaml.getProperty("cp.hearing-confirmed.client-id")).isEqualTo("service-cp-crime-results-enforcementworkflow.hearing-confirmed");
+        assertThat(yaml.getProperty("cp.hearing-confirmed.subscription-name")).isEqualTo("service-cp-crime-results-enforcementworkflow.hearing-confirmed");
+        assertThat(yaml.getProperty("cp.hearing-confirmed.client-id")).isNotEqualTo(yaml.getProperty("spring.jms.client-id"));
+        assertThat(yaml.getProperty("cp.hearing-confirmed.selector"))
+                .isEqualTo("CPPNAME IN ('public.listing.hearing-confirmed','public.listing.hearing-updated')");
+    }
 }

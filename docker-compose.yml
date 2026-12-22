@@ -17,6 +17,10 @@ services:
       # Local only: synthetic system user ids. Required: startup fails when they are missing or all zeros.
       RESULTS_CJSCPPUID: 5f1a6c2e-0000-4000-8000-00000000fa11
       REFERENCEDATA_CJSCPPUID: 5f1a6c2e-0000-4000-8000-00000000fa12
+      # Feature 007: the hearing confirmed intake runs under the docker profile, so startup also requires the Progression
+      # system user (StartupPropertiesValidator). Progression itself is on the host.
+      PROGRESSION_URL: http://host.docker.internal:8090
+      PROGRESSION_CJSCPPUID: 5f1a6c2e-0000-4000-8000-00000000fa13
       # Local only: a synthetic system user allowed to POST /enforcement-notifications (send it as CJSCPPUID)
       NOTIFICATION_ALLOWED_SYSTEM_USERS: 5f1a6c2e-0000-4000-8000-00000000fa01
     depends_on:

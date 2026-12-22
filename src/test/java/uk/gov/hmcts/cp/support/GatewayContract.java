@@ -14,6 +14,7 @@ public final class GatewayContract {
     private static final String CONTRACT = "openapi/openapi-spec.yml";
     private static final JsonSchema HEARING_RESULTED_REQUEST = OpenApiSchemas.load(CONTRACT, "HearingResultedRequest");
     private static final JsonSchema HEARING_RESULTED_RESPONSE = OpenApiSchemas.load(CONTRACT, "HearingResultedResponse");
+    private static final JsonSchema CONFIRMED_HEARING = OpenApiSchemas.load(CONTRACT, "ConfirmedHearing");
 
     private GatewayContract() {
     }
@@ -26,5 +27,10 @@ public final class GatewayContract {
     /** The schema violations for a HearingResultedResponse JSON document (empty = valid). */
     public static Set<String> hearingResultedResponseViolations(final String json) {
         return OpenApiSchemas.violations(HEARING_RESULTED_RESPONSE, json);
+    }
+
+    /** The schema violations for a ConfirmedHearing JSON document (empty = valid); feature 007. */
+    public static Set<String> confirmedHearingViolations(final String json) {
+        return OpenApiSchemas.violations(CONFIRMED_HEARING, json);
     }
 }

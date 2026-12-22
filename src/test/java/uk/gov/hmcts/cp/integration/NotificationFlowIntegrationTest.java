@@ -54,7 +54,14 @@ class NotificationFlowIntegrationTest extends EmbeddedBrokerIntegrationTestBase 
         // remains - feature 005 (research.md R2, plan.md D8) broadens this SAME subscription's selector rather than
         // adding a second one (a second @JmsListener container needing the same spring.jms.client-id fails with
         // InvalidClientIDException, confirmed empirically)
-        assertThat(listenerRegistry.getListenerContainers()).singleElement().satisfies(container -> await()
+        // Feature 007 adds the hearing confirmed intake as a second container, with its own client id (research
+        // R2), so the diagnostic listener is still the only one on spring.jms.client-id
+        assertThat(listenerRegistry.getListenerContainers()).hasSize(2)
+                .map(DefaultMessageListenerContainer.class::cast)
+                .extracting(DefaultMessageListenerContainer::getClientId)
+                .containsExactlyInAnyOrder("service-cp-crime-results-enforcementworkflow",
+                        "service-cp-crime-results-enforcementworkflow.hearing-confirmed");
+        assertThat(listenerRegistry.getListenerContainers()).allSatisfy(container -> await()
                 .atMost(PROCESSING_TIMEOUT)
                 .untilAsserted(() -> assertThat(((DefaultMessageListenerContainer) container).isRegisteredWithDestination()).isTrue()));
     }
