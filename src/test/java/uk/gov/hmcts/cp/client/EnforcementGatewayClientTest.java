@@ -9,11 +9,14 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.web.client.RestClient;
 import uk.gov.hmcts.cp.config.PayloadJson;
+import uk.gov.hmcts.cp.openapi.api.EnforcementHearingApi;
+import uk.gov.hmcts.cp.openapi.model.ConfirmedHearing;
 import uk.gov.hmcts.cp.openapi.model.HearingResultedRequest;
 import uk.gov.hmcts.cp.support.Fixtures;
 
 import java.net.ConnectException;
 import java.net.SocketTimeoutException;
+import java.time.LocalDate;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
@@ -28,6 +31,7 @@ import static org.springframework.test.web.client.match.MockRestRequestMatchers.
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withException;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withStatus;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
+import static uk.gov.hmcts.cp.support.TempDiagnosticsLogFilter.onlyTempDiagnostics;
 import static uk.gov.hmcts.cp.support.TempDiagnosticsLogFilter.withoutTempDiagnostics;
 
 @ExtendWith(OutputCaptureExtension.class)
@@ -200,5 +204,79 @@ class EnforcementGatewayClientTest {
         client.submit(minimumRequest());
 
         assertThat(withoutTempDiagnostics(output.getAll())).contains("HTTP 302 (not followed; url=" + BASE_URL + "/hearingResulted, location=https://elsewhere/hearingResulted)");
+    }
+
+    // ---- Feature 007: confirmHearing (POST /confirmedHearing), research R9: never throws, logs caseUrn and status or
+    // exception class only, never a body, and nothing through TEMP DIAGNOSTICS ----
+
+    private static final String CONFIRMED_URL = BASE_URL + EnforcementHearingApi.PATH_POST_CONFIRMED_HEARING;
+
+    private static ConfirmedHearing confirmation() {
+        return new ConfirmedHearing().caseUrn("12GD3456789").courtHearingLocation("B01LY01")
+                .dateOfHearing(LocalDate.of(2026, 7, 15)).timeOfHearing("10:00");
+    }
+
+    @Test
+    void confirm_hearing_should_post_the_four_fields_as_json_and_return_true_on_200(final CapturedOutput output) {
+        server.expect(requestTo(CONFIRMED_URL))
+                .andExpect(method(POST))
+                .andExpect(content().contentType(MediaType.APPLICATION_JSON))
+                .andExpect(content().json("""
+                        {"caseUrn":"12GD3456789","courtHearingLocation":"B01LY01","dateOfHearing":"2026-07-15","timeOfHearing":"10:00"}""", org.springframework.test.json.JsonCompareMode.STRICT))
+                .andRespond(withStatus(org.springframework.http.HttpStatus.OK));
+
+        assertThat(client.confirmHearing(confirmation())).isTrue();
+        server.verify();
+        assertThat(output.getAll()).contains("Enforcement gateway confirmedHearing accepted for caseUrn 12GD3456789 (HTTP 200)");
+        assertThat(onlyTempDiagnostics(output.getAll())).isEmpty();
+    }
+
+    @Test
+    void confirm_hearing_should_return_false_on_502_and_log_the_status_not_the_body(final CapturedOutput output) {
+        server.expect(requestTo(CONFIRMED_URL)).andRespond(withStatus(BAD_GATEWAY).contentType(MediaType.APPLICATION_JSON)
+                .body("{\"error\":\"LIBRA_CALL_FAILED\",\"message\":\"defendant Edward Harrison\"}"));
+
+        assertThat(client.confirmHearing(confirmation())).isFalse();
+        assertThat(output.getAll()).contains("Enforcement gateway confirmedHearing failed for caseUrn 12GD3456789 with HTTP 502")
+                .doesNotContain("Edward").doesNotContain("LIBRA_CALL_FAILED");
+        assertThat(onlyTempDiagnostics(output.getAll())).isEmpty();
+    }
+
+    @Test
+    void confirm_hearing_should_return_false_on_400(final CapturedOutput output) {
+        server.expect(requestTo(CONFIRMED_URL)).andRespond(withStatus(BAD_REQUEST).body("caseUrn E012345678 invalid"));
+
+        assertThat(client.confirmHearing(confirmation())).isFalse();
+        assertThat(output.getAll()).contains("Enforcement gateway confirmedHearing failed for caseUrn 12GD3456789 with HTTP 400")
+                .doesNotContain("E012345678 invalid");
+    }
+
+    @Test
+    void confirm_hearing_should_return_false_without_a_response_and_log_the_exception_class_only(final CapturedOutput output) {
+        server.expect(requestTo(CONFIRMED_URL)).andRespond(withException(new ConnectException("Connection refused")));
+
+        assertThat(client.confirmHearing(confirmation())).isFalse();
+        assertThat(output.getAll()).contains("Enforcement gateway confirmedHearing failed for caseUrn 12GD3456789: ResourceAccessException")
+                .doesNotContain("Connection refused")
+                .doesNotContain("at uk.gov.hmcts.cp.client.EnforcementGatewayClient.confirmHearing");
+        assertThat(onlyTempDiagnostics(output.getAll())).isEmpty();
+    }
+
+    // a 3xx is not followed and is a failure, as the gateway's LibraClient treated it
+    @Test
+    void confirm_hearing_should_return_false_on_a_redirect(final CapturedOutput output) {
+        server.expect(requestTo(CONFIRMED_URL)).andRespond(withStatus(FOUND).header("Location", "https://elsewhere/confirmedHearing"));
+
+        assertThat(client.confirmHearing(confirmation())).isFalse();
+        assertThat(output.getAll()).contains("Enforcement gateway confirmedHearing failed for caseUrn 12GD3456789 with HTTP 302");
+    }
+
+    // accepted on any 2xx, as the gateway's LibraClient (APIM may answer 202)
+    @Test
+    void confirm_hearing_should_return_true_on_202(final CapturedOutput output) {
+        server.expect(requestTo(CONFIRMED_URL)).andRespond(withStatus(org.springframework.http.HttpStatus.ACCEPTED));
+
+        assertThat(client.confirmHearing(confirmation())).isTrue();
+        assertThat(output.getAll()).contains("Enforcement gateway confirmedHearing accepted for caseUrn 12GD3456789 (HTTP 202)");
     }
 }

@@ -1,5 +1,6 @@
 package uk.gov.hmcts.cp.config;
 
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Scope;
@@ -73,6 +74,21 @@ public class RestClientConfig {
         final JdkClientHttpRequestFactory requestFactory = new JdkClientHttpRequestFactory(httpClient);
         requestFactory.setReadTimeout(progression.getReadTimeout());
         return RestClient.builder().requestFactory(requestFactory);
+    }
+
+    /**
+     * Feature 007: the enforcement gateway's own {@code restClientBuilder}, copied unchanged, for the hearing confirmed
+     * flow's Progression case query ({@code ProsecutionCaseClient}) and courtroom lookup ({@code CourtroomOuCodeClient}):
+     * the gateway's timeouts (connect and read 10s by default, {@code HEARING_CONFIRMED_CONNECT_TIMEOUT_MS} /
+     * {@code HEARING_CONFIRMED_READ_TIMEOUT_MS}) and HTTP client settings, so the moved calls behave exactly as they did
+     * in the gateway. Called from inside the JMS listener thread: a hung call must not stall it.
+     */
+    @Bean(name = "hearingConfirmedRestClientBuilder")
+    @Scope(PROTOTYPE)
+    public RestClient.Builder hearingConfirmedRestClientBuilder(
+            @Value("${cp.hearing-confirmed.http-client.connect-timeout-ms:10000}") final long connectTimeoutMs,
+            @Value("${cp.hearing-confirmed.http-client.read-timeout-ms:10000}") final long readTimeoutMs) {
+        return builderWithTimeouts(Duration.ofMillis(connectTimeoutMs), Duration.ofMillis(readTimeoutMs));
     }
 
     /* default */ static RestClient.Builder builderWithTimeouts(final Duration connectTimeout, final Duration readTimeout) {

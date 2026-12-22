@@ -1,6 +1,13 @@
 <!--
 Sync Impact Report
-- Version change: 1.2.0 → 1.2.1 (PATCH, 2026-10-20: Principle V retry bullet aligned with the unknown-outcome bullet:
+- Version change: 1.2.1 → 1.2.2 (PATCH, 2026-12-17: Principle I clarified for gateway failures; found by
+  /speckit-analyze, feature 008-cimd-4531, numbered 006 at the time, finding C1). The gateway returns Libra's successful answer unchanged; on a failure it
+  reports the failure kind with a contract-defined status and error code, and keeps Libra's own status and error code
+  unchanged in the error body's `details`. No principle added, removed or redefined.
+  Templates: ✅ plan/spec/tasks templates need no change. ✅ specs/008-cimd-4531-exception-handling/plan.md
+  Constitution Check (I) updated. ✅ specs/001–005: their gateway designs already report failures as contract errors;
+  no edit needed. Deferred TODOs: none.
+- Previous: 1.2.0 → 1.2.1 (PATCH, 2026-10-20: Principle V retry bullet aligned with the unknown-outcome bullet:
   automatic retry/replay is also allowed when the receiver is confirmed idempotent; found by /speckit-analyze, finding N1)
 - Previous change: 1.1.1 → 1.2.0 (MINOR: materially expanded guidance; no principle removed or redefined)
 - Modified principles (1.2.0, 2026-10-19, feature 003 / CIMD-4530):
@@ -40,7 +47,8 @@ Sync Impact Report
 ### I. Business Logic in the Workflow, Thin Gateway
 
 - All enforcement decision logic MUST live in `service-cp-crime-results-enforcementworkflow`: trigger handling, eligibility, mapping, code translation, persistence and idempotency.
-- `service-cp-crime-results-enforcementgateway` MUST remain a thin outbound connection point. It validates against the contract, forwards, and returns the upstream status and body unchanged. It holds no business rules and no persistence.
+- `service-cp-crime-results-enforcementgateway` MUST remain a thin outbound connection point. It validates against the contract, forwards, and returns the upstream's successful status and body unchanged. It holds no business rules and no persistence.
+- When the upstream cannot be reached, does not answer in time, or answers an error, the gateway MUST report the failure kind (not delivered, rejected, outcome unknown, invalid response) with a status and error code defined in its OpenAPI contract, and MUST keep the upstream's own status and error code unchanged in the error body's `details`. Choosing that status is reporting, not a business rule: what to do about the failure (retry, park) is decided by the workflow.
 - CP-internal reads (e.g. reference data) belong to the workflow. Only calls to external enforcement systems (GOB/Libra via APIM) go through the gateway.
 - The hearing NOWS context (`cpp-context-hearing-nows`) owns NOWS document assembly and generation: it combines the GOB account data handed to it with hearing and case data, and drives the document generator, material storage and distribution. It MUST NOT re-decide enforcement eligibility or GOB outcomes; those stay in the workflow.
 - The results-processing Function App (`cpp-context-azure-legalaidagency`) creates NOW requests as today and, for an Enforcement case's defendant, gives them request ids and notifies the workflow. It MUST NOT make any other enforcement decision; the Enforcement-case rule (prosecuting authority code) it applies MUST be the workflow's rule.
@@ -144,4 +152,4 @@ Sync Impact Report
 - **Versioning** (semantic): MAJOR for removing or redefining a principle incompatibly; MINOR for a new principle or section, or materially expanded guidance; PATCH for wording or clarification.
 - **Compliance review**: every PR review checks the principles that apply. `/speckit-analyze` treats a conflict with any MUST in this file as CRITICAL.
 
-**Version**: 1.2.1 | **Ratified**: 2026-09-27 | **Last Amended**: 2026-10-20
+**Version**: 1.2.2 | **Ratified**: 2026-09-27 | **Last Amended**: 2026-12-17
