@@ -45,7 +45,11 @@ exception handling (feature 008) follows in its own PR.
   go-live is specified and delivered with feature 008 (exception handling).
 - **Startup checks** (`StartupPropertiesValidator`): when the intake runs, `PROGRESSION_CJSCPPUID`, the broker URL
   and the topic are required; the startup line adds `hearingConfirmedIntake=running|stopped` and `progressionHost`.
-- README: "Hearing confirmed intake" section and the new settings.
+- **`docker-compose.yml`** (fixes the DAST job): the app runs there under the `docker` profile, so the intake starts and
+  needs the Progression system user. Added synthetic local `PROGRESSION_CJSCPPUID` and `PROGRESSION_URL` (host);
+  without them the app stopped at startup and ZAP could not reach port 8083.
+- README: "Hearing confirmed intake" section and the new settings; the local `bootRun` example sets
+  `PROGRESSION_URL` / `PROGRESSION_CJSCPPUID` (replacing the unused `CP_MESSAGING_SYSTEM_USER`).
 
 ## The intake's own subscription
 

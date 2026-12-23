@@ -3,6 +3,7 @@
   "cppName": "public.listing.hearing-updated",
   "event": {
     "updatedHearing": {
+      "id": "e78d8903-ff89-5a5a-ac7e-3949cf15a84d",
       "courtCentre": {
         "code": "B01LY00"
       },

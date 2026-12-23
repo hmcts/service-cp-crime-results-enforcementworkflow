@@ -11,6 +11,7 @@ import org.springframework.web.client.RestClient;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.http.HttpMethod.GET;
 import static org.springframework.http.HttpStatus.INTERNAL_SERVER_ERROR;
 import static org.springframework.http.HttpStatus.NOT_FOUND;
@@ -85,19 +86,32 @@ class CourtroomOuCodeClientTest {
     }
 
     @Test
-    void failedLookupShouldLogTheStatusButNotTheErrorBody(final CapturedOutput output) {
+    // feature 008 (FR-003, R6; tasks T058): a 5xx throws, so it is retried, not read as "no mapping"
+    void failedLookupShouldThrowAndLogTheStatusButNotTheErrorBody(final CapturedOutput output) {
         final UUID roomId = UUID.randomUUID();
         final RestClient.Builder builder = RestClient.builder();
         final MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
         server.expect(requestTo(org.hamcrest.Matchers.startsWith(BASE_URL + CourtroomOuCodeClient.COURTROOM_MAPPINGS_PATH + "")))
                 .andRespond(withStatus(INTERNAL_SERVER_ERROR).body("defendant Edward Harrison"));
 
-        assertThat(client(builder).findCourtroomOuCode(roomId)).isEmpty();
+        assertThatThrownBy(() -> client(builder).findCourtroomOuCode(roomId)).isInstanceOf(ReferenceDataUnavailableException.class)
+                .hasMessageNotContaining("Edward");
         assertThat(output.getAll()).contains(roomId.toString()).contains("HTTP 500").doesNotContain("Edward");
     }
 
+    // feature 008: a 404 means no mapping (the caller falls back to the court centre code), not an outage
     @Test
-    void failedLookupWithoutHttpResponseShouldLogTheRootCause(final CapturedOutput output) {
+    void notFoundShouldBeNoMapping() {
+        final RestClient.Builder builder = RestClient.builder();
+        final MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+        server.expect(requestTo(org.hamcrest.Matchers.startsWith(BASE_URL + CourtroomOuCodeClient.COURTROOM_MAPPINGS_PATH)))
+                .andRespond(withStatus(org.springframework.http.HttpStatus.NOT_FOUND));
+
+        assertThat(client(builder).findCourtroomOuCode(UUID.randomUUID())).isEmpty();
+    }
+
+    @Test
+    void failedLookupWithoutHttpResponseShouldThrowAndLogTheRootCause(final CapturedOutput output) {
         final RestClient.Builder builder = RestClient.builder();
         final MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
         server.expect(requestTo(org.hamcrest.Matchers.startsWith(BASE_URL + CourtroomOuCodeClient.COURTROOM_MAPPINGS_PATH + "")))
@@ -105,7 +119,8 @@ class CourtroomOuCodeClientTest {
                     throw new java.net.ConnectException("Connection refused");
                 });
 
-        assertThat(client(builder).findCourtroomOuCode(UUID.randomUUID())).isEmpty();
+        assertThatThrownBy(() -> client(builder).findCourtroomOuCode(UUID.randomUUID()))
+                .isInstanceOf(ReferenceDataUnavailableException.class);
         assertThat(output.getAll()).contains("url=" + BASE_URL + CourtroomOuCodeClient.COURTROOM_MAPPINGS_PATH + "")
                 .contains("ResourceAccessException").contains("rootCause=java.net.ConnectException");
     }

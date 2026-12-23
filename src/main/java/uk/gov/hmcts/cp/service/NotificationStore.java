@@ -8,14 +8,13 @@ import org.springframework.transaction.support.TransactionTemplate;
 import uk.gov.hmcts.cp.entity.EnforcementNotificationEntity;
 import uk.gov.hmcts.cp.entity.EnforcementNotificationNowEntity;
 import uk.gov.hmcts.cp.entity.FailedStage;
+import uk.gov.hmcts.cp.entity.FailureKind;
 import uk.gov.hmcts.cp.entity.HearingResultSubmissionEntity;
 import uk.gov.hmcts.cp.entity.NotificationStatus;
 import uk.gov.hmcts.cp.repository.EnforcementNotificationNowRepository;
 import uk.gov.hmcts.cp.repository.EnforcementNotificationRepository;
 import uk.gov.hmcts.cp.repository.HearingResultSubmissionRepository;
 
-import java.time.Clock;
-import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -36,17 +35,17 @@ public class NotificationStore {
     private final EnforcementNotificationNowRepository nowRepository;
     private final HearingResultSubmissionRepository submissionRepository;
     private final TransactionTemplate requiresNew;
-    private final Clock clock;
+    private final NowsDataFailedOutbox nowsDataFailed;
 
     public NotificationStore(final EnforcementNotificationRepository repository, final EnforcementNotificationNowRepository nowRepository,
                              final HearingResultSubmissionRepository submissionRepository,
-                             final PlatformTransactionManager transactionManager, final Clock clock) {
+                             final PlatformTransactionManager transactionManager, final NowsDataFailedOutbox nowsDataFailed) {
         this.repository = repository;
         this.nowRepository = nowRepository;
         this.submissionRepository = submissionRepository;
+        this.nowsDataFailed = nowsDataFailed;
         this.requiresNew = new TransactionTemplate(transactionManager);
         this.requiresNew.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
-        this.clock = clock;
     }
 
     public Optional<EnforcementNotificationEntity> find(final UUID id) {
@@ -86,6 +85,7 @@ public class NotificationStore {
             n.setGobDataReused(reused);
             n.setAccountingDivisionCode(accountingDivisionCode);
             n.setFailedStage(null);
+            n.setFailureKind(null);
             n.setLastError(null);
             n.setAttempts(0);
         });
@@ -96,18 +96,23 @@ public class NotificationStore {
         update(id, n -> {
             n.setStatus(status);
             n.setLastError(truncated(error));
-            n.setFailedStage(null); // a replayed stored failure that ends normally keeps no stale stage
-            n.setNextReplayAt(null);
+            n.setFailedStage(null); // a restarted stored failure that ends normally keeps no stale stage
+            n.setFailureKind(null);
         });
     }
 
-    /** A stage failed after its retries (FR-015): stored, with the next automatic replay or none. */
-    public void markStoredFailure(final UUID id, final FailedStage stage, final String error, final Instant nextReplayAt) {
+    /** A stage failed after its retries (FR-015): stored with why it failed (feature 008) and its error code. */
+    /**
+     * The share is parked (feature 008). In the same transaction, the held-NOWs failure event's outbox job is saved
+     * (US5, research R11; only while that event is switched on).
+     */
+    public void markStoredFailure(final UUID id, final FailedStage stage, final String error, final FailureKind kind) {
         update(id, n -> {
             n.setStatus(NotificationStatus.STORED_FAILURE);
             n.setFailedStage(stage);
+            n.setFailureKind(kind);
             n.setLastError(truncated(error));
-            n.setNextReplayAt(nextReplayAt);
+            nowsDataFailed.queue(id, stage, kind);
         });
     }
 
@@ -118,10 +123,6 @@ public class NotificationStore {
     public boolean firstShareInProgress(final UUID hearingId, final UUID reshareId) {
         return repository.existsByHearingIdAndReshareFalseAndIdNotAndStatusIn(hearingId, reshareId,
                 List.of(NotificationStatus.RECEIVED, NotificationStatus.PROCESSING, NotificationStatus.STORED_FAILURE));
-    }
-
-    public Instant now() {
-        return Instant.now(clock);
     }
 
     private void update(final UUID id, final Consumer<EnforcementNotificationEntity> change) {

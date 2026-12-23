@@ -44,9 +44,10 @@ class HearingConfirmedListenerIntegrationTest extends EmbeddedBrokerIntegrationT
 
     private static final String CASE_ID = "5b1f6c1e-1111-4a2b-9c3d-000000000001";
     private static final String REFERENCEDATA_PATH = "/referencedata-query-api/query/api/rest/referencedata";
-    private static final String CONFIRMED_EVENT = """
-            {"confirmedHearing":{"courtCentre":{"code":"B01LY00"},"hearingDays":[{"sittingDay":"2026-07-15T09:30:00.000Z"}],\
-            "prosecutionCases":[{"id":"%s"}]},"sendNotificationToParties":true}""".formatted(CASE_ID);
+    // feature 008: a hearing id of its own per test (one hearing confirmation row per case and hearing)
+    private final String confirmedEvent = """
+            {"confirmedHearing":{"id":"%s","courtCentre":{"code":"B01LY00"},"hearingDays":[{"sittingDay":"2026-07-15T09:30:00.000Z"}],\
+            "prosecutionCases":[{"id":"%s"}]},"sendNotificationToParties":true}""".formatted(java.util.UUID.randomUUID(), CASE_ID);
     private static final String EXPECTED_CALLBACK = """
             {"caseUrn":"12GD3456789","courtHearingLocation":"B01LY00","dateOfHearing":"2026-07-15","timeOfHearing":"10:30"}""";
 
@@ -89,7 +90,7 @@ class HearingConfirmedListenerIntegrationTest extends EmbeddedBrokerIntegrationT
         stubProgressionCase(CASE_ID, ENFORCEMENT_OU_CODE, "12GD3456789");
         STUBS.stubFor(post(urlEqualTo(CONFIRMED_HEARING_PATH)).willReturn(aResponse().withStatus(200)));
 
-        publishPublicEvent(HEARING_CONFIRMED, CONFIRMED_EVENT);
+        publishPublicEvent(HEARING_CONFIRMED, confirmedEvent);
         awaitHearingConfirmedProcessed();
 
         assertThat(confirmedHearingCallbacks()).singleElement().satisfies(callback ->
@@ -105,7 +106,7 @@ class HearingConfirmedListenerIntegrationTest extends EmbeddedBrokerIntegrationT
     void hearingListedShouldNotBeConsumedByTheAllocationListener() {
         stubProgressionCase(CASE_ID, ENFORCEMENT_OU_CODE, "12GD3456789");
 
-        publishPublicEvent("public.listing.hearing-listed", CONFIRMED_EVENT);
+        publishPublicEvent("public.listing.hearing-listed", confirmedEvent);
         awaitHearingConfirmedProcessed();
 
         assertThat(confirmedHearingCallbacks()).isEmpty();
@@ -123,7 +124,7 @@ class HearingConfirmedListenerIntegrationTest extends EmbeddedBrokerIntegrationT
                         .withBody("{\"ouCourtRoomCodes\":[\"B01LY01\"]}")));
         STUBS.stubFor(post(urlEqualTo(CONFIRMED_HEARING_PATH)).willReturn(aResponse().withStatus(200)));
 
-        publishPublicEvent(HEARING_CONFIRMED, CONFIRMED_EVENT.replace("{\"code\":\"B01LY00\"}", "{\"code\":\"B01LY00\",\"roomId\":\"" + roomId + "\"}"));
+        publishPublicEvent(HEARING_CONFIRMED, confirmedEvent.replace("{\"code\":\"B01LY00\"}", "{\"code\":\"B01LY00\",\"roomId\":\"" + roomId + "\"}"));
         awaitHearingConfirmedProcessed();
 
         assertThat(progressionUser).isNotEqualTo(refdataUser);
@@ -136,20 +137,20 @@ class HearingConfirmedListenerIntegrationTest extends EmbeddedBrokerIntegrationT
                 assertThat(callback.getBodyAsString()).contains("\"courtHearingLocation\":\"B01LY01\""));
     }
 
-    // ---- US2 (T018): today's failure behaviour, kept on purpose (FR-009, FR-010) ----
+    // ---- Feature 007 US2 (T018): failure behaviour; feature 008 changed it (FR-019, research R8, R16) ----
 
-    // logged once (class name only) and acknowledged: a redelivery would log it again
+    // an unreadable event is still logged once (class name only) and acknowledged: a redelivery would log it again
     @Test
     void malformedMessageShouldNotStopTheNextEvent(final CapturedOutput output) {
         stubProgressionCase(CASE_ID, ENFORCEMENT_OU_CODE, "12GD3456789");
 
         publishPublicEvent(HEARING_CONFIRMED, "{\"confirmedHearing\": not-json");
-        publishPublicEvent(HEARING_CONFIRMED, CONFIRMED_EVENT);
+        publishPublicEvent(HEARING_CONFIRMED, confirmedEvent);
         awaitHearingConfirmedProcessed();
 
         assertThat(confirmedHearingCallbacks()).hasSize(1);
-        assertThat(output.getAll()).contains("Failed to process " + HEARING_CONFIRMED + " event");
-        assertThat(output.getAll().split("Failed to process " + HEARING_CONFIRMED + " event", -1)).hasSize(2);
+        assertThat(output.getAll()).contains("Unreadable " + HEARING_CONFIRMED + " event acknowledged");
+        assertThat(output.getAll().split("Unreadable " + HEARING_CONFIRMED + " event acknowledged", -1)).hasSize(2);
     }
 
     // a non-text message is logged and dropped, not rolled back and redelivered (constitution V)
@@ -159,38 +160,40 @@ class HearingConfirmedListenerIntegrationTest extends EmbeddedBrokerIntegrationT
 
         jmsTemplate.send(publicEventTopic, session -> {
             final jakarta.jms.BytesMessage message = session.createBytesMessage();
-            message.writeBytes(CONFIRMED_EVENT.getBytes(StandardCharsets.UTF_8));
+            message.writeBytes(confirmedEvent.getBytes(StandardCharsets.UTF_8));
             message.setStringProperty("CPPNAME", HEARING_CONFIRMED);
             return message;
         });
-        publishPublicEvent(HEARING_CONFIRMED, CONFIRMED_EVENT);
+        publishPublicEvent(HEARING_CONFIRMED, confirmedEvent);
         awaitHearingConfirmedProcessed();
 
         assertThat(confirmedHearingCallbacks()).hasSize(1);
-        assertThat(output.getAll().split("Failed to process " + HEARING_CONFIRMED + " event", -1)).hasSize(2);
+        assertThat(output.getAll().split("Unreadable " + HEARING_CONFIRMED + " event acknowledged", -1)).hasSize(2);
         assertThat(output.getAll()).contains("MessageFormatException");
     }
 
-    // a confirmation the gateway answers 502 is logged and not retried; the message is acknowledged
+    // a confirmation the gateway answers 502 (outcome unknown: Libra may have it) is logged and not retried: since
+    // feature 008 it is parked at once (O-1)
     @Test
-    void gatewayFailureShouldBeLoggedAndNotRetried(final CapturedOutput output) {
+    void gatewayFailureShouldBeLoggedAndParkedNotRetried(final CapturedOutput output) {
         stubProgressionCase(CASE_ID, ENFORCEMENT_OU_CODE, "12GD3456789");
         STUBS.stubFor(post(urlEqualTo(CONFIRMED_HEARING_PATH)).atPriority(1)
                 .withRequestBody(equalToJson(EXPECTED_CALLBACK))
                 .willReturn(aResponse().withStatus(502).withHeader("Content-Type", "application/json")
                         .withBody("{\"error\":\"LIBRA_CALL_FAILED\"}")));
 
-        publishPublicEvent(HEARING_CONFIRMED, CONFIRMED_EVENT);
+        publishPublicEvent(HEARING_CONFIRMED, confirmedEvent);
         awaitHearingConfirmedProcessed();
 
         assertThat(confirmedHearingCallbacks()).hasSize(1);
         assertThat(output.getAll()).contains("Enforcement gateway confirmedHearing failed for caseUrn 12GD3456789 with HTTP 502")
+                .contains("kind=OUTCOME_UNKNOWN code=GATEWAY_OUTCOME_UNKNOWN_HTTP_502")
                 .doesNotContain("LIBRA_CALL_FAILED");
     }
 
     // the new hop (feature 007): the gateway does not answer within the workflow's read timeout (1s in these tests). The
-    // failure is logged with the class name only, not retried, and the next event is still handled - as a failed APIM
-    // call was handled in the gateway
+    // failure is logged with the class name only and not retried (feature 008: outcome unknown, parked at once), and the
+    // next event is still handled
     @Test
     void gatewayTimeoutShouldBeLoggedNotRetriedAndNotStopTheNextEvent(final CapturedOutput output) {
         final String otherCaseId = "5b1f6c1e-1111-4a2b-9c3d-000000000003";
@@ -201,13 +204,14 @@ class HearingConfirmedListenerIntegrationTest extends EmbeddedBrokerIntegrationT
                 .willReturn(aResponse().withStatus(200).withFixedDelay(3000)));
         STUBS.stubFor(post(urlEqualTo(CONFIRMED_HEARING_PATH)).atPriority(5).willReturn(aResponse().withStatus(200)));
 
-        publishPublicEvent(HEARING_CONFIRMED, CONFIRMED_EVENT);
-        publishPublicEvent(HEARING_CONFIRMED, CONFIRMED_EVENT.replace(CASE_ID, otherCaseId));
+        publishPublicEvent(HEARING_CONFIRMED, confirmedEvent);
+        publishPublicEvent(HEARING_CONFIRMED, confirmedEvent.replace(CASE_ID, otherCaseId));
         awaitHearingConfirmedProcessed();
 
         assertThat(confirmedHearingCallbacks()).hasSize(2);
         assertThat(confirmedHearingCallbacks()).filteredOn(callback -> callback.getBodyAsString().contains("12GD3456789")).hasSize(1);
-        assertThat(output.getAll()).contains("Enforcement gateway confirmedHearing failed for caseUrn 12GD3456789: ResourceAccessException")
+        assertThat(output.getAll()).contains("Enforcement gateway confirmedHearing gave no response for caseUrn 12GD3456789: "
+                        + "ResourceAccessException (outcome unknown)")
                 .contains("Enforcement gateway confirmedHearing accepted for caseUrn 12GD0000003 (HTTP 200)");
     }
 
@@ -217,7 +221,7 @@ class HearingConfirmedListenerIntegrationTest extends EmbeddedBrokerIntegrationT
         stubProgressionCase(CASE_ID, ENFORCEMENT_OU_CODE, "12GD3456789");
         STUBS.stubFor(post(urlEqualTo(CONFIRMED_HEARING_PATH)).willReturn(aResponse().withStatus(200)));
 
-        publishPublicEvent(HEARING_CONFIRMED, CONFIRMED_EVENT.replace("\"prosecutionCases\":[", "\"prosecutionCases\":[null,"));
+        publishPublicEvent(HEARING_CONFIRMED, confirmedEvent.replace("\"prosecutionCases\":[", "\"prosecutionCases\":[null,"));
         awaitHearingConfirmedProcessed();
 
         assertThat(confirmedHearingCallbacks()).singleElement().satisfies(callback ->
@@ -232,11 +236,11 @@ class HearingConfirmedListenerIntegrationTest extends EmbeddedBrokerIntegrationT
 
         publishPublicEvent(HEARING_CONFIRMED, "{\"confirmedHearing\":null}");
         publishPublicEvent(HEARING_CONFIRMED, "{\"confirmedHearing\":\"text\"}");
-        publishPublicEvent(HEARING_CONFIRMED, CONFIRMED_EVENT);
+        publishPublicEvent(HEARING_CONFIRMED, confirmedEvent);
         awaitHearingConfirmedProcessed();
 
         assertThat(confirmedHearingCallbacks()).hasSize(1);
-        assertThat(output.getAll().split("Failed to process " + HEARING_CONFIRMED + " event", -1)).hasSize(3);
+        assertThat(output.getAll().split("Unreadable " + HEARING_CONFIRMED + " event acknowledged", -1)).hasSize(3);
     }
 
     // ---- US4 (T029): switch-over loses nothing and the broker allows one consumer (research R2, SC-003) ----
@@ -261,7 +265,7 @@ class HearingConfirmedListenerIntegrationTest extends EmbeddedBrokerIntegrationT
         intake.stop();
         try {
             await().atMost(PROCESSING_TIMEOUT).until(() -> !intake.isRunning() && intake.getActiveConsumerCount() == 0);
-            publishPublicEvent(HEARING_CONFIRMED, CONFIRMED_EVENT);
+            publishPublicEvent(HEARING_CONFIRMED, confirmedEvent);
             await().during(Duration.ofSeconds(2)).atMost(Duration.ofSeconds(4)).until(() -> confirmedHearingCallbacks().isEmpty());
         } finally {
             intake.start();

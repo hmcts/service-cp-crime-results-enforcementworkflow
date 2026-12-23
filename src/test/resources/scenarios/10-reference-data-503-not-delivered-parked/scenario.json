@@ -1,0 +1,21 @@
+{
+  "description": "Reference data unavailable (503, feature 008 FR-003/FR-006): NOT_DELIVERED, no request built, gateway not called; retried, then parked",
+  "event": "events/hearing-resulted-enforcement.json",
+  "referenceData": {
+    "*": {
+      "status": 503
+    }
+  },
+  "expected": {
+    "gatewayPosts": 0,
+    "status": "NOT_DELIVERED",
+    "errorDetailStartsWith": "NOT_SENT – reference data unavailable",
+    "notificationStatuses": [
+      "STORED_FAILURE"
+    ],
+    "failureKind": "NOT_DELIVERED",
+    "notificationFailureKinds": [
+      "NOT_DELIVERED"
+    ]
+  }
+}

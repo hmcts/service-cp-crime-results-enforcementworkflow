@@ -9,6 +9,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import uk.gov.hmcts.cp.entity.Area;
 import uk.gov.hmcts.cp.entity.CaseMaterialStatus;
 import uk.gov.hmcts.cp.entity.EnforcementResultNotificationEntity;
+import uk.gov.hmcts.cp.entity.FailureKind;
 import uk.gov.hmcts.cp.entity.NotificationType;
 import uk.gov.hmcts.cp.entity.ResultNotificationStatus;
 import uk.gov.hmcts.cp.repository.EnforcementResultNotificationRepository;
@@ -30,6 +31,9 @@ import java.util.function.Consumer;
 public class ResultNotificationStore {
 
     private static final int LAST_ERROR_MAX = 255;
+
+    /** Feature 008: the code of a row whose division has no team inbox in reference data. */
+    public static final String INBOX_NOT_FOUND = "INBOX_NOT_FOUND";
 
     private final EnforcementResultNotificationRepository repository;
     private final TransactionTemplate requiresNew;
@@ -94,9 +98,12 @@ public class ResultNotificationStore {
         update(id, n -> n.setStatus(ResultNotificationStatus.SUPPRESSED));
     }
 
+    /** Feature 008 (R9): parked at once as rejected; the inbox has to be added in reference data first. */
     public void markInboxNotFound(final UUID id, final String divisionCode, final Area area) {
         update(id, n -> {
             n.setStatus(ResultNotificationStatus.INBOX_NOT_FOUND);
+            n.setFailureKind(FailureKind.REJECTED);
+            n.setLastError(INBOX_NOT_FOUND);
             n.setDivisionCode(divisionCode);
             n.setArea(area);
         });
@@ -106,6 +113,9 @@ public class ResultNotificationStore {
                                  final String resultShortCodesJson, final String payloadFileUri, final String destinationFileUri) {
         update(id, n -> {
             n.setStatus(ResultNotificationStatus.DOC_REQUESTED);
+            n.setWaitingSince(Instant.now(clock));
+            n.setFailureKind(null);
+            n.setLastError(null);
             n.setDivisionCode(divisionCode);
             n.setArea(area);
             n.setTeamEmail(teamEmail);
@@ -115,29 +125,89 @@ public class ResultNotificationStore {
         });
     }
 
-    public void markDocReady(final UUID id) {
-        update(id, n -> n.setStatus(ResultNotificationStatus.DOC_READY));
+    /**
+     * The document is ready: only while the row waits for it ({@code DOC_REQUESTED}). False for any other state, so a
+     * second document for the same row (a request sent again) never starts a second email (feature 008, FR-011).
+     * {@code thenInSameTransaction} (the next steps' jobs) is saved in the same transaction: if it fails, the row stays
+     * {@code DOC_REQUESTED} and the redelivered event moves it again, so the email is never left without a job.
+     */
+    public boolean markDocReady(final UUID id, final Runnable thenInSameTransaction) {
+        return Boolean.TRUE.equals(requiresNew.execute(status -> {
+            final EnforcementResultNotificationEntity entity = repository.findById(id).orElseThrow();
+            final boolean waiting = entity.getStatus() == ResultNotificationStatus.DOC_REQUESTED;
+            if (waiting) {
+                entity.setStatus(ResultNotificationStatus.DOC_READY);
+                entity.setWaitingSince(null);
+                repository.saveAndFlush(entity);
+                thenInSameTransaction.run();
+            }
+            return waiting;
+        }));
     }
 
-    public void markDocFailed(final UUID id, final String error) {
+    /**
+     * Feature 008 (FR-022): the {@code generate-document} call failed after the row was marked {@code DOC_REQUESTED}, so
+     * the row is set back to {@code REQUESTED} and the match retry requests the document again (safe, research R9).
+     * Left alone when the document already arrived.
+     */
+    public void reopenDocRequest(final UUID id) {
+        update(id, n -> {
+            if (n.getStatus() == ResultNotificationStatus.DOC_REQUESTED) {
+                n.setStatus(ResultNotificationStatus.REQUESTED);
+                n.setWaitingSince(null);
+            }
+        });
+    }
+
+    /** {@code error} is a code (an exception class name or a fixed code), never reply or payload text. */
+    public void markDocFailed(final UUID id, final String error, final FailureKind kind) {
         update(id, n -> {
             n.setStatus(ResultNotificationStatus.DOC_FAILED);
+            n.setFailureKind(kind);
             n.setLastError(truncated(error));
+            n.setWaitingSince(null);
         });
     }
 
     public void markEmailRequested(final UUID id) {
-        update(id, n -> n.setStatus(ResultNotificationStatus.EMAIL_REQUESTED));
+        update(id, n -> {
+            n.setStatus(ResultNotificationStatus.EMAIL_REQUESTED);
+            n.setWaitingSince(Instant.now(clock));
+            n.setFailureKind(null);
+            n.setLastError(null);
+        });
     }
 
+    /**
+     * Feature 008 (FR-011): the {@code send-email-notification} command could not be sent after the row was marked
+     * {@code EMAIL_REQUESTED}, so the row goes back to the state it was dispatched from and the retry sends it.
+     */
+    public void reopenEmailRequest(final UUID id, final ResultNotificationStatus dispatchedFrom) {
+        update(id, n -> {
+            if (n.getStatus() == ResultNotificationStatus.EMAIL_REQUESTED) {
+                n.setStatus(dispatchedFrom);
+                n.setWaitingSince(null);
+            }
+        });
+    }
+
+    /** A late {@code notification-sent} still wins over a parked "outcome unknown": Notify did send it. */
     public void markSent(final UUID id) {
-        update(id, n -> n.setStatus(ResultNotificationStatus.SENT));
+        update(id, n -> {
+            n.setStatus(ResultNotificationStatus.SENT);
+            n.setWaitingSince(null);
+            n.setFailureKind(null);
+            n.setLastError(null);
+        });
     }
 
-    public void markEmailFailed(final UUID id, final String error) {
+    /** {@code error} is a code (an exception class name or a fixed code), never reply or payload text. */
+    public void markEmailFailed(final UUID id, final String error, final FailureKind kind) {
         update(id, n -> {
             n.setStatus(ResultNotificationStatus.EMAIL_FAILED);
+            n.setFailureKind(kind);
             n.setLastError(truncated(error));
+            n.setWaitingSince(null);
         });
     }
 

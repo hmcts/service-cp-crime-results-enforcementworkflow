@@ -42,9 +42,19 @@ public class ResolveResultNotificationTask implements ExecutableTask {
     private final ResultNotificationRetries retries;
     private final ResultNotificationProperties properties;
 
+    /** Feature 008 (R9): the code of a parked resolve job. */
+    public static final String RESOLVE_FAILED = "RESOLVE_FAILED";
+
+    /** Runs in the job's log context (feature 008, FR-029): its record id and task name in the MDC. */
     @Override
-    @SuppressWarnings("PMD.AvoidCatchingGenericException")
     public ExecutionInfo execute(final ExecutionInfo executionInfo) {
+        try (JobLogContext _ = JobLogContext.forJob(executionInfo)) {
+            return runTask(executionInfo);
+        }
+    }
+
+    @SuppressWarnings("PMD.AvoidCatchingGenericException")
+    private ExecutionInfo runTask(final ExecutionInfo executionInfo) {
         final UUID triggerNotificationId = triggerNotificationIdOf(executionInfo.getJobData());
         ExecutionInfo next;
         try {
@@ -52,7 +62,7 @@ public class ResolveResultNotificationTask implements ExecutableTask {
         } catch (RuntimeException e) {
             log.error("Enforcement result notification resolve for trigger {} failed ({})", triggerNotificationId,
                     e.getClass().getSimpleName());
-            next = retries.retryOrFail(executionInfo, triggerNotificationId, e.getClass().getSimpleName(), this::logExhausted);
+            next = exhausted(executionInfo, triggerNotificationId, e.getClass().getSimpleName());
         }
         return next;
     }
@@ -72,7 +82,7 @@ public class ResolveResultNotificationTask implements ExecutableTask {
             final Optional<HearingResultedEvent> event = resultsSource.sharedResults(trigger.get().getHearingId(),
                     trigger.get().getHearingDate(), trigger.get().isReshare());
             if (event.isEmpty()) {
-                next = retries.retryOrFail(executionInfo, triggerNotificationId, "RESULTS_NOT_READY", this::logExhausted);
+                next = exhausted(executionInfo, triggerNotificationId, "RESULTS_NOT_READY");
             } else {
                 createRowIfSelected(trigger.get(), event.get());
                 next = ResultNotificationRetries.completed(executionInfo);
@@ -115,9 +125,11 @@ public class ResolveResultNotificationTask implements ExecutableTask {
         tasks.queueMatch(entity.getId());
     }
 
-    // no enforcement_result_notification row exists yet at this stage: a resolve retry exhaustion has nothing to
-    // record against, so it is logged only - the hearing capture itself is never blocked either way (SC-004)
-    private void logExhausted(final UUID triggerNotificationId, final String error) {
-        log.error("Enforcement result notification resolve for trigger {} exhausted its retries: {}", triggerNotificationId, error);
+    // no enforcement_result_notification row exists yet at this stage, so nothing is saved: since feature 008 (R9) the
+    // job is parked with code RESOLVE_FAILED, found by its trigger notification id; the cause is logged, a code only.
+    // The hearing capture itself is never blocked either way (SC-004).
+    private ExecutionInfo exhausted(final ExecutionInfo executionInfo, final UUID triggerNotificationId, final String cause) {
+        return retries.retryOrPark(executionInfo, triggerNotificationId, RESOLVE_FAILED, (id, code) ->
+                log.error("Enforcement result notification resolve for trigger {} exhausted its retries: {}", id, cause));
     }
 }

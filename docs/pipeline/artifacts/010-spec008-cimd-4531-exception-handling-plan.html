@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<!-- claude-artifact: created=2026-12-22 project=service-cp-crime-results-enforcementworkflow kind=plan -->
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Enforcement Exception Handling Plan</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#071210; --panel:#0c1c19; --panel-2:#103029; --edge:#1d4038;
+    --txt:#9fc7bd; --txt-hi:#e8fff7; --muted:#7fa59b;
+    --teal:#2fe6b6; --teal-dim:#179e7c; --cyan:#46d6ff; --gold:#ffce5c; --done:#2fe6b6; --rose:#ff6b8a;
+  }
+  *{margin:0;padding:0;box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{background:radial-gradient(1000px 500px at 90% -10%,rgba(47,230,182,.07),transparent),var(--bg);
+    color:var(--txt);font-family:'Manrope',system-ui,sans-serif;font-size:15px;line-height:1.65}
+  .wrap{max-width:960px;margin:0 auto;padding:44px 20px 110px}
+  .mono,code{font-family:'JetBrains Mono',monospace}
+  code{font-size:12.5px;color:var(--txt-hi);background:rgba(70,214,255,.07);padding:1px 5px;border-radius:4px;overflow-wrap:anywhere}
+
+  header{margin-bottom:34px}
+  .kicker{font:700 11px/1.4 'JetBrains Mono',monospace;letter-spacing:3px;text-transform:uppercase;color:var(--teal-dim)}
+  h1{color:var(--txt-hi);font-size:clamp(26px,4.4vw,40px);font-weight:800;letter-spacing:-.5px;margin:12px 0 8px}
+  h2{color:var(--txt-hi);font-size:20px;font-weight:800;margin:38px 0 14px}
+  .sub{color:var(--muted);max-width:70ch}
+  .sub b{color:var(--txt-hi)}
+
+  .overall{margin-top:24px;background:var(--panel);border:1px solid var(--edge);border-radius:12px;padding:16px 20px}
+  .overall .top{display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px;font-size:13px;margin-bottom:10px}
+  .overall .top b{color:var(--txt-hi)}
+  .track{height:10px;border-radius:6px;background:#0a1714;overflow:hidden;border:1px solid var(--edge)}
+  .fill{height:100%;width:0;border-radius:6px;background:linear-gradient(90deg,var(--teal-dim),var(--teal));animation:grow 1.4s ease forwards}
+  @keyframes grow{to{width:var(--w,0%)}}
+
+  .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-top:14px}
+  .stat{background:var(--panel);border:1px solid var(--edge);border-radius:10px;padding:12px 14px}
+  .stat .n{font:800 24px/1.1 'Manrope',sans-serif;color:var(--txt-hi)}
+  .stat .l{font-size:12px;color:var(--muted)}
+
+  .flow{background:var(--panel);border:1px solid var(--edge);border-radius:12px;padding:16px 18px;overflow-x:auto}
+  .flow pre{font:12.5px/1.6 'JetBrains Mono',monospace;color:var(--txt);white-space:pre}
+  .flow .w{color:var(--cyan)} .flow .h{color:var(--teal)} .flow .d{color:var(--gold)}
+
+  .phase{position:relative;padding:0 0 14px 46px;margin-bottom:8px}
+  .phase::before{content:"";position:absolute;left:15px;top:6px;bottom:-8px;width:2px;background:var(--edge)}
+  .phase:last-of-type::before{display:none}
+  .phase>.pin{position:absolute;left:0;top:2px;width:32px;height:32px;border-radius:50%;background:var(--panel-2);
+    border:2px solid var(--teal-dim);display:grid;place-items:center;font:700 13px 'JetBrains Mono',monospace;color:var(--teal);z-index:2}
+  .phase.mvp>.pin{border-color:var(--teal);box-shadow:0 0 0 4px rgba(47,230,182,.15)}
+  .phase .card{background:var(--panel);border:1px solid var(--edge);border-radius:12px;padding:18px 20px;margin-left:4px}
+  .phase.mvp .card{border-color:var(--teal-dim)}
+  .ph-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:6px}
+  .ph-head h3{font-size:17px;color:var(--txt-hi);font-weight:700}
+  .tag{font:600 10.5px/1 'JetBrains Mono',monospace;letter-spacing:.5px;padding:5px 9px;border-radius:20px;border:1px solid currentColor}
+  .tag.t{color:var(--cyan)} .tag.o{color:var(--gold)} .tag.now{color:var(--teal);background:rgba(47,230,182,.1)} .tag.r{color:var(--rose)}
+  .ph-desc{font-size:14px;margin-bottom:12px}
+
+  ul.tasks{list-style:none;margin:6px 0 12px}
+  ul.tasks li{display:flex;align-items:flex-start;gap:10px;padding:5px 0;font-size:14px}
+  ul.tasks .box{width:18px;height:18px;border-radius:5px;border:1.5px solid var(--edge);flex-shrink:0;margin-top:3px}
+  ul.tasks li b{color:var(--txt-hi)}
+  .repo{font:700 10px/1 'JetBrains Mono',monospace;padding:3px 6px;border-radius:4px;margin-right:2px;vertical-align:1px}
+  .repo.w{background:rgba(70,214,255,.15);color:var(--cyan)}
+  .repo.d{background:rgba(255,206,92,.15);color:var(--gold)} .repo.h{background:rgba(47,230,182,.15);color:var(--teal)}
+
+  .milestone{display:inline-flex;align-items:center;gap:8px;margin-top:4px;color:var(--gold);font-size:13px;font-weight:600}
+  .milestone::before{content:"◆";color:var(--gold)}
+
+  table{width:100%;border-collapse:collapse;font-size:13.5px;background:var(--panel);border:1px solid var(--edge);border-radius:12px;overflow:hidden}
+  .tbl{overflow-x:auto;border-radius:12px}
+  th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--edge);vertical-align:top}
+  th{color:var(--txt-hi);font-size:12px;letter-spacing:.5px;text-transform:uppercase;background:var(--panel-2)}
+  tr:last-child td{border-bottom:none}
+  .sev{font:700 11px 'JetBrains Mono',monospace}
+  .sev.m{color:var(--gold)} .sev.ok{color:var(--teal)} .sev.b{color:var(--rose)}
+
+  .gate{background:linear-gradient(135deg,rgba(255,206,92,.08),transparent);border:1px solid #6b5520;border-radius:12px;padding:18px 20px}
+  .gate h3{color:var(--gold);font-size:16px;margin-bottom:8px}
+  .gate li{margin:4px 0 4px 18px;font-size:14px}
+
+  footer{margin-top:44px;padding-top:16px;border-top:1px solid var(--edge);color:var(--muted);
+    font:500 12px 'JetBrains Mono',monospace;letter-spacing:.5px;overflow-wrap:anywhere}
+  @media (max-width:560px){ .phase{padding-left:38px} .phase>.pin{width:28px;height:28px} .phase::before{left:13px} }
+  .note{background:var(--panel);border:1px solid var(--edge);border-left:3px solid var(--rose);border-radius:10px;padding:14px 18px;font-size:14px}
+  .note b{color:var(--txt-hi)}
+
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="kicker">Implementation Plan · CCT-1222 / CIMD-4531 (with CIMD-4635) · feature 008 · ready to implement</div>
+    <h1>Enforcement exception handling: every failure ends sent or parked</h1>
+    <p class="sub">Every enforcement flow of the <b>workflow (W)</b> sorts a failed call into <b>not delivered</b> (retried), <b>rejected</b> or <b>outcome unknown</b> (parked at once). After the last retry the job is <b>parked</b>: it stays in the jobs table with a start time of 1 Jan 2050, its status and error code are saved, an alert fires, and support (AMS) restarts it. The <b>gateway (G)</b> reports which kind happened instead of one 502. An <b>umbrella feature flag</b> keeps all CCT-1222 enforcement logic off outside STE until go-live. Builds on feature 007's code.</p>
+    <div class="overall" style="--w:0%">
+      <div class="top"><span>Overall progress</span><b>0 of 86 tasks done · 2026-12-22 · analysis run 8 READY</b></div>
+      <div class="track"><div class="fill"></div></div>
+    </div>
+    <div class="stats">
+      <div class="stat"><div class="n">86</div><div class="l">tasks in 10 phases</div></div>
+      <div class="stat"><div class="n">6</div><div class="l">user stories (US1–US2 = P1)</div></div>
+      <div class="stat"><div class="n">29 FR · 7 SC</div><div class="l">all with tasks (FR-014 partial)</div></div>
+      <div class="stat"><div class="n">0</div><div class="l">critical / high / medium (run 8)</div></div>
+    </div>
+  </header>
+
+  <h2>How a failed call ends</h2>
+  <div class="flow" role="img" aria-label="A job records sending, calls the gateway, and records sent or errored. Not delivered is retried on a fixed schedule and parked after the last retry. Rejected and outcome unknown are parked at once. A parked job keeps its row in the jobs table with a 2050 start time; AMS restarts it after checking the cause.">
+<pre><span class="w">W</span> job (cp-task-manager)   MDC: correlationId, jobId
+  ├─ record SENDING  ──►  <span class="h">G</span> → APIM → Libra  ──►  record SENT / ERRORED   (each saved on its own, Q2)
+  │
+  ├─ not delivered  (G 503, gateway unreachable, lookup unavailable)
+  │     retry  hearing resulted 10/60/300 s · GOB data and hearing confirmed 5/10/20 s · team email: spec 005
+  │     last retry fails ─► <span class="d">PARKED</span>
+  ├─ rejected       (G 422 / 400, CASE_URN_MISSING, INBOX_NOT_FOUND) ──────────────► <span class="d">PARKED</span> at once
+  └─ outcome unknown (G 504 / 502, read timeout, crash mid-call) ─► <span class="d">PARKED</span> at once, not resent
+
+<span class="d">PARKED</span> = same job, start time 2050-01-01, one attempt left · status + failure kind + code saved
+         · one ERROR line "PARKED flow=… id=… job=… kind=… code=…" · counter + gauge · alert (owner: O-3)
+AMS: checks the cause (GOB / Notify for outcome unknown) ─► UPDATE jobs SET start = now() ─► runs once</pre>
+  </div>
+
+  <h2>Phases</h2>
+
+  <div class="phase mvp"><div class="pin">1</div><div class="card">
+    <div class="ph-head"><h3>Setup · plan, ADRs and contract</h3><span class="tag now mono">T001–T003</span></div>
+    <div class="ph-desc">This artefact and two Proposed ADRs (006 parked jobs and restart; 007 umbrella flag), surfaced for review: no code before them. Contract 0.3.0: failure statuses on <code>/hearingResulted</code> and <code>/confirmedHearing</code>.</div>
+    <ul class="tasks"><li><span class="box"></span><span><b>T001</b> · this plan + ADRs 006, 007</span></li><li><span class="box"></span><span><span class="repo d">C</span><b>T002–T003</b> · <code>openapi-spec.yml</code> 422/502/503/504, draft published</span></li></ul>
+  </div></div>
+
+  <div class="phase mvp"><div class="pin">2</div><div class="card">
+    <div class="ph-head"><h3>Umbrella enforcement feature flag (FR-028)</h3><span class="tag now mono">T004–T010 · plan phase 0</span></div>
+    <div class="ph-desc"><code>ENFORCEMENT_ENABLED</code>, default off, in the workflow and the gateway: no public event consumed, no notification accepted, no enforcement job run, nothing forwarded to Libra. <code>"true"</code> in STE only. O-5 and O-6 asked of the Tech Lead.</div>
+    <span class="milestone">Enforcement deployable beyond STE, switched off</span>
+  </div></div>
+
+  <div class="phase mvp"><div class="pin">3</div><div class="card">
+    <div class="ph-head"><h3>Foundational · failure kinds and parking</h3><span class="tag now mono">T011–T018</span></div>
+    <div class="ph-desc"><code>FailureKind</code>; <code>JobParking</code> (park result, ERROR line, counter and cached gauge, parks even when the status write fails); <code>JobLogContext</code> (ids in the MDC); unused automatic replay removed (<code>V1.015</code>); failure kind on notifications (<code>V1.016</code>).</div>
+  </div></div>
+
+  <div class="phase mvp"><div class="pin">4</div><div class="card">
+    <div class="ph-head"><h3>US1 · a hearing result reaches GOB despite a short outage (CIMD-4635)</h3><span class="tag now mono">T019–T035 · P1 · MVP</span></div>
+    <div class="ph-desc"><span class="repo h">G</span> one status per failure kind. <span class="repo w">W</span> a not-delivered share releases its offences and reuses its submission row, so the retry really resends (<code>V1.017</code>); rejected and outcome unknown park at once. Scenarios 64–66.</div>
+  </div></div>
+
+  <div class="phase mvp"><div class="pin">5</div><div class="card">
+    <div class="ph-head"><h3>US2 · every failure that needs a person is visible and restartable</h3><span class="tag now mono">T036–T047 · P1 · MVP</span></div>
+    <div class="ph-desc">Restart path (reopens failed submissions, never a sent one); GOB data publishing 5/10/20 s then parked; the stale "sending" sweeper parks the share's job after a crash. Scenarios 67–68 and integration tests for the stale sweep and a failed publish; park metrics recorded (alert on the log line, R10).</div>
+    <span class="milestone">CIMD-4635 closed · QA re-test in STE</span>
+  </div></div>
+
+  <div class="phase"><div class="pin">6</div><div class="card">
+    <div class="ph-head"><h3>US4 · a failed team email can be restarted</h3><span class="tag t mono">T048–T055 · P2</span></div>
+    <div class="ph-desc">Spec 005's steps park instead of ending; a missing inbox parks as rejected; a wait sweeper limits the document and Notify waits (30 min) (<code>V1.018</code>). Closes the FR-017 gap of CIMD-4548/4543.</div>
+  </div></div>
+
+  <div class="phase"><div class="pin">7</div><div class="card">
+    <div class="ph-head"><h3>US3 · hearing confirmations reach Libra reliably</h3><span class="tag t mono">T056–T072 · P2 · on feature 007's code</span></div>
+    <div class="ph-desc">The intake saves one <code>hearing_confirmation</code> row per case and hearing before acknowledging (<code>V1.019</code>); the newer event wins; a <code>CONFIRM_HEARING</code> job sends it with 5/10/20 s retries. Progression and courtroom outages are retried; no case URN parks as rejected. 16 of 007's 21 scenarios keep their expectations, 5 change and are renamed.</div>
+  </div></div>
+
+  <div class="phase"><div class="pin">8</div><div class="card">
+    <div class="ph-head"><h3>US5 · held NOWs show that GOB data will not come</h3><span class="tag o mono">T073–T077 · P3 · behind a flag</span></div>
+    <div class="ph-desc">A parked Task 1 or Task 2 publishes <code>enforcement-nows-data-failed</code> through its own job (outbox); hearing-nows marks the share's held NOWs failed. Turned on after hearing-nows is deployed.</div>
+  </div></div>
+
+  <div class="phase"><div class="pin">9</div><div class="card">
+    <div class="ph-head"><h3>US6 · a share is not lost when this service is down</h3><span class="tag o mono">T078–T079 · P3 · separate ticket</span></div>
+    <div class="ph-desc">An integration test pins this service's answers (503 retryable; 400, 403, 409 final). No Function App change (decision 2026-12-22, R12): its standard retries cover a short outage, and feature 003's FR-002a ends a longer one's run Failed and restartable.</div>
+  </div></div>
+
+  <div class="phase"><div class="pin">10</div><div class="card">
+    <div class="ph-head"><h3>Polish</h3><span class="tag r mono">T080–T086 · TEMP DIAGNOSTICS rollback is a release blocker</span></div>
+    <div class="ph-desc">Helm values; broker redelivery limits checked; alert rule (once O-3 is answered); READMEs; TEMP DIAGNOSTICS removed; contract 0.3.0 fixed; full builds with PMD in every repo; quickstart walk-through.</div>
+  </div></div>
+
+  <h2>Database changes (workflow, new Flyway migrations only)</h2>
+  <div class="tbl"><table>
+   <tr><th>Migration</th><th>Change</th><th>Phase</th></tr>
+   <tr><td class="mono">V1.015</td><td>Drop <code>next_replay_at</code>, <code>replay_count</code> and their index from <code>enforcement_notification</code></td><td>Foundational</td></tr>
+   <tr><td class="mono">V1.016</td><td><code>failure_kind</code> on <code>enforcement_notification</code></td><td>Foundational</td></tr>
+   <tr><td class="mono">V1.017</td><td><code>failure_kind</code>, <code>attempt_count</code> on <code>hearing_result_submission</code></td><td>US1</td></tr>
+   <tr><td class="mono">V1.018</td><td><code>failure_kind</code>, <code>last_error</code>, <code>waiting_since</code> on <code>enforcement_result_notification</code></td><td>US4</td></tr>
+   <tr><td class="mono">V1.019</td><td>New <code>hearing_confirmation</code> (one row per case and hearing, optimistic version)</td><td>US3</td></tr>
+  </table></div>
+
+  <h2>Gateway answers (O-4 interim)</h2>
+  <div class="tbl"><table>
+   <tr><th>Gateway sees</th><th>Answers</th><th>Workflow does</th></tr>
+   <tr><td>Connection refused, connect timeout; Libra/APIM 429 or 5xx</td><td class="mono">503 LIBRA_NOT_DELIVERED</td><td>Retry, then park</td></tr>
+   <tr><td>Libra/APIM other 4xx</td><td class="mono">422 LIBRA_REJECTED</td><td>Park at once</td></tr>
+   <tr><td>No reply in time</td><td class="mono">504 LIBRA_OUTCOME_UNKNOWN</td><td>Park at once, never resent automatically</td></tr>
+   <tr><td>2xx with an unreadable body</td><td class="mono">502 LIBRA_INVALID_RESPONSE</td><td>Park at once (outcome unknown)</td></tr>
+   <tr><td>Invalid request</td><td class="mono">400 INVALID_PAYLOAD</td><td>Park at once (rejected)</td></tr>
+  </table></div>
+
+  <h2>Decisions this plan rests on</h2>
+  <ul class="tasks">
+   <li><span class="box"></span><span><b>Q1–Q7</b> (Tech Lead and Architect, 16 Dec): state, retries and parking in the workflow; three short saved steps per call; three failure kinds; staging enforcement parking (2050); agreed retry intervals; scope; failure event for held NOWs</span></li>
+   <li><span class="box"></span><span><b>Builds on feature 007</b> (2026-12-22): its intake, own subscription and lookups stay; two rules change: a courtroom lookup outage is retried, and a case with no case URN is parked</span></li>
+   <li><span class="box"></span><span><b>Umbrella flag first</b> (developer, 2026-12-21): one switch for all CCT-1222 enforcement logic, delivered in plan phase 0</span></li>
+   <li><span class="box"></span><span><b>CPP standards</b> (review 2026-12-22): ids in the log context; WARN for a retried failure, ERROR for a park; gauge for alerting on state; limited redelivery to the broker's dead-letter queue; failure event through an outbox job; ADRs for the restart and flag mechanisms; retention asked (O-6)</span></li>
+   <li><span class="box"></span><span>Branches and PRs by the developer; implementation on a branch containing 007's workflow PR. Jira CIMD-4531, CIMD-4635</span></li>
+  </ul>
+
+  <h2>Open points (do not block; interim behaviour in research.md)</h2>
+  <div class="tbl"><table>
+   <tr><th>ID</th><th>Question</th><th>Interim</th><th>Owner</th></tr>
+   <tr><td class="mono">O-1</td><td>Does Libra ignore a repeated request?</td><td>Outcome unknown is parked, never resent automatically; AMS checks GOB first</td><td>CGI, via the Architect</td></tr>
+   <tr><td class="mono">O-2</td><td>Is the 2050 parking the staging enforcement pattern meant in Q4?</td><td>As in research R1</td><td>Tech Lead</td></tr>
+   <tr><td class="mono">O-3</td><td>AMS alert channel, runbook owner, SQL or endpoint restart</td><td>Log line, counter and gauge; runbook SQL (ADR 006, Proposed)</td><td>Architect, support</td></tr>
+   <tr><td class="mono">O-4</td><td>Gateway status codes</td><td>Table above</td><td>Developer, with the gateway</td></tr>
+   <tr><td class="mono">O-5</td><td>Umbrella flag: answers while off, scope, App Configuration or env var</td><td>Env var per service, off by default, 503 while off (ADR 007, Proposed)</td><td>Tech Lead</td></tr>
+   <tr><td class="mono">O-6</td><td>Retention of hearing confirmation records and parked jobs</td><td>Kept, like the other enforcement records</td><td>Tech Lead, information governance</td></tr>
+   <tr><td class="mono">T2 / T3</td><td>Attempts on a restart; failure event in the first release</td><td>One attempt; last phase, behind a flag</td><td>Tech Lead</td></tr>
+  </table></div>
+
+  <div class="gate" style="margin-top:26px">
+    <h3>Stage 5 gate</h3>
+    <ul>
+      <li>Spec, plan and tasks analysed: run 8 READY (0 critical / high / medium); best-practice and CPP rules review applied</li>
+      <li>Constitution 1.2.2; branch deviation recorded in plan.md</li>
+      <li>Developer review of this artefact and of ADRs 006 and 007 before T002 starts</li>
+    </ul>
+  </div>
+  <footer>specs/008-cimd-4531-exception-handling · synthetic data only · no commits or pushes by the agent</footer>
+</div>
+</body>
+</html>

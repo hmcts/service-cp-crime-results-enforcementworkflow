@@ -10,8 +10,10 @@ import org.springframework.jms.listener.DefaultMessageListenerContainer;
 import tools.jackson.databind.JsonNode;
 import uk.gov.hmcts.cp.entity.EnforcementNotificationEntity;
 import uk.gov.hmcts.cp.entity.FailedStage;
+import uk.gov.hmcts.cp.entity.FailureKind;
 import uk.gov.hmcts.cp.entity.NotificationStatus;
 import uk.gov.hmcts.cp.entity.SubmissionStatus;
+import uk.gov.hmcts.cp.service.JobParking;
 import uk.gov.hmcts.cp.support.Fixtures;
 import uk.gov.hmcts.cp.support.GobDataEventContract;
 
@@ -158,7 +160,7 @@ class NotificationFlowIntegrationTest extends EmbeddedBrokerIntegrationTestBase 
         assertThat(notification.getStatus()).isEqualTo(NotificationStatus.STORED_FAILURE);
         assertThat(notification.getFailedStage()).isEqualTo(FailedStage.PROCESS);
         assertThat(notification.getLastError()).isEqualTo("RESULTS_UNAVAILABLE");
-        assertThat(notification.getNextReplayAt()).isNotNull();
+        assertThat(notification.getFailureKind()).isEqualTo(FailureKind.NOT_DELIVERED);
         // feature 005's own independent task chain (research.md R4, FR-010) also calls this same endpoint and
         // retries independently against the same always-503 stub, so the exact total is no longer deterministic
         // here - only that stage 1 itself made its own first attempt + 3 retries, never fewer
@@ -237,41 +239,49 @@ class NotificationFlowIntegrationTest extends EmbeddedBrokerIntegrationTestBase 
     }
 
     // R12/constitution V: GOB slower than the gateway read timeout: the outcome at GOB is unknown, so the share is never
-    // resent, not by a retry of the stage either; the notification ends GOB_FAILED and nothing is published
+    // resent, not by a retry of the stage either; nothing is published, and (feature 008, FR-007) the share is parked as
+    // outcome unknown for support instead of ending GOB_FAILED
     @Test
-    void gob_timeout_should_end_gob_failed_without_a_resend_or_an_event() {
+    void gob_timeout_should_park_the_share_without_a_resend_or_an_event() {
         publishedGobDataEvents();
         STUBS.stubFor(post(urlEqualTo(GATEWAY_PATH)).willReturn(aResponse()
                 .withStatus(200).withHeader("Content-Type", "application/json").withBody(GATEWAY_RESPONSE).withFixedDelay(2500)));
 
         final EnforcementNotificationEntity notification = awaitFinal(notifyShare(ENFORCEMENT, "flow-it-gob-timeout"));
 
-        assertThat(notification.getStatus()).isEqualTo(NotificationStatus.GOB_FAILED);
-        assertThat(notification.getLastError()).isEqualTo("FAILED");
+        assertThat(notification.getStatus()).isEqualTo(NotificationStatus.STORED_FAILURE);
+        assertThat(notification.getFailureKind()).isEqualTo(FailureKind.OUTCOME_UNKNOWN);
+        assertThat(notification.getLastError()).isEqualTo("TIMEOUT – outcome at GOB unknown");
         assertThat(repository.findByCorrelationId(notification.getId())).singleElement().satisfies(row -> {
             assertThat(row.getStatus()).isEqualTo(SubmissionStatus.FAILED);
+            assertThat(row.getFailureKind()).isEqualTo(FailureKind.OUTCOME_UNKNOWN);
             assertThat(row.getErrorDetail()).isEqualTo("TIMEOUT – outcome at GOB unknown");
             assertThat(row.getHttpStatus()).isNull();
         });
-        await().atMost(PROCESSING_TIMEOUT).untilAsserted(() -> assertThat(jobsRepository.count()).isZero());
+        await().atMost(PROCESSING_TIMEOUT).untilAsserted(() -> assertThat(jobsRepository.findAll()).singleElement()
+                .satisfies(job -> assertThat(job.getAssignedTaskStartTime().toInstant()).isEqualTo(JobParking.PARKED_UNTIL.toInstant())));
         STUBS.verify(1, postRequestedFor(urlEqualTo(GATEWAY_PATH)));
         assertThat(publishedGobDataEvents()).isEmpty();
     }
 
     // FR-016: GOB rejects: recorded, no GOB data event, so the held NOWs stay held; never re-sent automatically
     @Test
-    void gob_rejection_should_end_without_an_event_and_not_be_resent() {
+    // feature 008 (FR-007, FR-009): a rejection is never resent; the share is parked for support, not ended
+    void gob_rejection_should_park_without_an_event_and_not_be_resent() {
         publishedGobDataEvents();
-        stubGatewayStatus(502, "{\"error\":\"LIBRA_CALL_FAILED\"}");
+        stubGatewayStatus(422, "{\"error\":\"LIBRA_REJECTED\",\"details\":{\"libraStatus\":422,\"errorCode\":\"E422\"}}");
 
         final EnforcementNotificationEntity notification = awaitFinal(notifyShare(ENFORCEMENT, "flow-it-rejected"));
 
-        assertThat(notification.getStatus()).isEqualTo(NotificationStatus.GOB_FAILED);
-        assertThat(notification.getLastError()).isEqualTo("FAILED");
+        assertThat(notification.getStatus()).isEqualTo(NotificationStatus.STORED_FAILURE);
+        assertThat(notification.getFailedStage()).isEqualTo(FailedStage.PROCESS);
+        assertThat(notification.getFailureKind()).isEqualTo(FailureKind.REJECTED);
+        assertThat(notification.getLastError()).isEqualTo("error=LIBRA_REJECTED; libraStatus=422; errorCode=E422");
         STUBS.verify(1, postRequestedFor(urlEqualTo(GATEWAY_PATH)));
         assertThat(publishedGobDataEvents()).isEmpty();
-        // the job ends: nothing left to retry or resend
-        await().atMost(PROCESSING_TIMEOUT).untilAsserted(() -> assertThat(jobsRepository.count()).isZero());
+        // the job stays, parked until 2050: nothing is retried or resent by itself
+        await().atMost(PROCESSING_TIMEOUT).untilAsserted(() -> assertThat(jobsRepository.findAll()).singleElement()
+                .satisfies(job -> assertThat(job.getAssignedTaskStartTime().toInstant()).isEqualTo(JobParking.PARKED_UNTIL.toInstant())));
     }
 
     // FR-008/FR-009: an amend & reshare is never sent; it publishes the earlier GOB data under its own request id

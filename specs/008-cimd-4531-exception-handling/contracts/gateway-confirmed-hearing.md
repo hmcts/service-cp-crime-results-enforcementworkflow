@@ -1,8 +1,10 @@
-# Contract: gateway `POST /confirmedHearing` (forward only, Q1)
+# Contract: gateway `POST /confirmedHearing` (forward only, Q1): its failure answers
 
-**Owner**: `api-cp-crime-results-enforcementgateway` (operation `postConfirmedHearing` already in the spec, 0.2.0).
-**Implemented by**: `service-cp-crime-results-enforcementgateway` (today it answers the generated 501).
-**Called by**: the workflow's `CONFIRM_HEARING` task.
+**Owner**: `api-cp-crime-results-enforcementgateway` (operation `postConfirmedHearing`, 0.2.0).
+**Implemented by**: `service-cp-crime-results-enforcementgateway`, `EnforcementHearingController.postConfirmedHearing`
+(feature 007: forwards to Libra; any failure answers 502 `LIBRA_CALL_FAILED`, as `/hearingResulted`).
+**Called by**: today feature 007's `EnforcementHearingConfirmationService`; with this feature, the `CONFIRM_HEARING`
+task.
 
 Request: the existing `ConfirmedHearing` schema. All fields are required:
 
@@ -19,14 +21,13 @@ subscription key. Its answers:
 - **200**: Libra answered 2xx. The body is Libra's reply as defined in the contract; the workflow reads only the status.
 - **Errors**: as in [gateway-failure-responses.md](gateway-failure-responses.md).
 
-The spec's documented responses change from `200, 202, 400` to `200, 400, 422, 502, 503, 504`. `202` is removed, since
-it was never produced.
+The spec's documented responses change from `200, 202, 400, 502` (feature 007) to `200, 400, 422, 502, 503, 504`.
+`202` is removed, since it was never produced.
 
 **Security (constitution VIII)**: the same mechanism as `POST /hearingResulted`: internal network only, with no public
-ingress, and the caller is the workflow. The endpoint changes Libra's view of a hearing, so it MUST NOT be reachable
-from outside the platform. The integration test asserts the endpoint exists and forwards. The ingress rule is part of
-the gateway's Helm values review.
+ingress, and the caller is the workflow (feature 007, its FR-013). The endpoint changes Libra's view of a hearing, so
+it MUST NOT be reachable from outside the platform. This feature changes only its failure answers.
 
-**Removed from the gateway** at cut-over: `HearingAllocationEventListener`, `HearingAllocationJmsConfig`,
+**Removed from the gateway** by feature 007: `HearingAllocationEventListener`, `HearingAllocationJmsConfig`,
 `EnforcementHearingConfirmationService`, `ProsecutionCaseClient`, the gateway's `ReferenceDataClient` and the
-`cp.messaging` listener settings (quickstart §5).
+`cp.messaging` listener settings.

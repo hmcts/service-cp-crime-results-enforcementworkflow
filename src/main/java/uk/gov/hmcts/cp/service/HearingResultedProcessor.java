@@ -7,6 +7,7 @@ import uk.gov.hmcts.cp.client.EnforcementGatewayClient;
 import uk.gov.hmcts.cp.client.GatewayResult;
 import uk.gov.hmcts.cp.client.ReferenceDataUnavailableException;
 import uk.gov.hmcts.cp.config.PayloadJson;
+import uk.gov.hmcts.cp.entity.FailureKind;
 import uk.gov.hmcts.cp.entity.SubmissionStatus;
 import uk.gov.hmcts.cp.event.HearingResultedEvent;
 import uk.gov.hmcts.cp.mapper.HearingResultedRequestMapper;
@@ -14,6 +15,7 @@ import uk.gov.hmcts.cp.mapper.MappingResult;
 import uk.gov.hmcts.cp.openapi.model.HearingResultedRequest;
 
 import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -85,10 +87,13 @@ public class HearingResultedProcessor {
     }
 
     private void processShare(final HearingResultedEvent event, final SelectionResult.Selected selected, final SubmissionKey key) {
-        store.findExisting(key.correlationId(), key.caseId(), key.defendantId())
-                .ifPresentOrElse(existing -> onExisting(key, existing, selected.defendant().masterDefendantId(),
-                                EnforcementAreaQuery.from(event, selected.defendant())),
-                        () -> processSelected(event, selected, key));
+        final Optional<ExistingSubmission> existing = store.findExisting(key.correlationId(), key.caseId(), key.defendantId());
+        // feature 008 (CIMD-4635, R3): an earlier attempt that was not delivered is sent again, reusing its row
+        if (existing.isEmpty() || existing.get().status() == SubmissionStatus.NOT_DELIVERED) {
+            processSelected(event, selected, key);
+        } else {
+            onExisting(key, existing.get(), selected.defendant().masterDefendantId(), EnforcementAreaQuery.from(event, selected.defendant()));
+        }
     }
 
     /**
@@ -125,9 +130,11 @@ public class HearingResultedProcessor {
         try {
             processResolved(event, selected, key, resultCodeResolver.resolve(event, selected.defendant()));
         } catch (ReferenceDataUnavailableException e) {
-            store.recordNotSent(key, "reference data unavailable (" + e.getCause().getClass().getSimpleName() + ")");
-            log.warn("Hearing {} caseUrn {} not submitted to GOB: reference data unavailable (no retry, R12)",
-                    key.hearingId(), key.caseUrn());
+            // feature 008 (FR-003, FR-006): an unavailable lookup is retried, never read as "no data"
+            store.recordNotDelivered(key, "reference data unavailable (" + e.getCause().getClass().getSimpleName() + ")");
+            log.warn("Hearing {} caseUrn {} not submitted to GOB yet: reference data unavailable (retried)", key.hearingId(),
+                    key.caseUrn());
+            throw new GobNotDeliveredException("REFERENCE_DATA_UNAVAILABLE");
         }
     }
 
@@ -213,9 +220,18 @@ public class HearingResultedProcessor {
                     handOverNew(event, selected, key, submissionId, request);
                 }
             }
+            case GatewayResult.Failure failure when failure.kind() == FailureKind.NOT_DELIVERED -> {
+                // feature 008 (CIMD-4635, R3): nothing reached GOB; the offences are released and Task 1 retries
+                store.markNotDelivered(submissionId, failure.httpStatus(), failure.detail());
+                log.warn("Submission {} caseUrn {} not delivered: HTTP {} (retried)", submissionId, request.getCaseUrn(),
+                        failure.httpStatus());
+                throw new GobNotDeliveredException("GATEWAY_NOT_DELIVERED");
+            }
             case GatewayResult.Failure failure -> {
-                store.recordFailed(submissionId, failure.httpStatus(), failure.detail());
-                log.warn("Submission {} caseUrn {} failed: HTTP {} (no retry, R12)", submissionId, request.getCaseUrn(), failure.httpStatus());
+                // rejected or outcome unknown: never resent automatically; the notification is parked (FR-007)
+                store.recordFailed(submissionId, failure.httpStatus(), failure.detail(), failure.kind());
+                log.warn("Submission {} caseUrn {} failed: HTTP {} ({}, not resent)", submissionId, request.getCaseUrn(),
+                        failure.httpStatus(), failure.kind());
             }
         }
     }

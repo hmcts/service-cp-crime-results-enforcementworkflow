@@ -2,26 +2,26 @@
 
 **Feature Branch**: `008-cimd-4531-exception-handling` (spec folder only; the developer creates and manages git branches)
 **Created**: 2026-12-16
-**Status**: On hold until feature 007 is merged; to be regenerated
+**Status**: Draft, rebased on feature 007 (2026-12-22)
 **Input**: User description: "CIMD-4531 Enforcement exception handling, following the plan agreed with the Tech Lead and
 Architect on 16 Dec; also covers defect CIMD-4635 and the FR-017 gap of CIMD-4548/4543."
 
-> **On hold (2026-12-17): moving hearing confirmed to the workflow is not part of 008.** By the developer's decision,
-> the hearing-confirmed logic moves from the enforcement gateway to the workflow **as is, with no behaviour change**,
-> in a separate feature first: [`specs/007-hearing-confirmed-to-workflow`](../007-hearing-confirmed-to-workflow/).
-> Feature 007 adds the gateway's `POST /confirmedHearing` forward, the workflow intake (no flag of its own), and removes the
-> gateway listener and its parts. After 007 is merged in the workflow and the gateway, 008 is regenerated
-> (`/speckit-specify` → `/speckit-plan` → `/speckit-tasks` → `/speckit-analyze`) and delivered in its own PR. Until
-> then, the hearing-confirmed parts of this folder (User Story 3, R8, data-model §4, the `/confirmedHearing` and
-> intake contracts, FR-018/019/027 and their tasks) describe work that 007 takes over; only the exception handling of
-> hearing confirmed (retries, parking, newer wins, Progression errors retried) stays in 008's scope.
+> **Rebased on feature 007 (2026-12-22).** Feature 007 moved hearing confirmed from the enforcement gateway to this
+> service **as is**: the gateway's `POST /confirmedHearing` forward, the workflow intake on its own durable subscription
+> (no flag of its own), and the removal of the gateway listener and its parts are done there
+> ([`specs/007-hearing-confirmed-to-workflow`](../007-hearing-confirmed-to-workflow/); gateway and contract merged,
+> workflow PR open). This spec keeps only the exception handling of hearing confirmed (save before acknowledging,
+> retries, parking, newer wins, Progression errors retried) and builds on 007's code; 007's business rules (enforcement
+> case, case URN, court hearing location, date and time) do not change, except two decided on 2026-12-22: a courtroom
+> lookup outage is retried instead of falling back, and an enforcement case without a case URN is parked instead of
+> skipped.
 >
 > **Renumbered 2026-12-22: this folder was `006-cimd-4531-exception-handling`.** It became 008 because
 > `specs/006-cimd-4256-enforcer-code` (merged 17 Dec) already uses 006. References in 007 and the docs say 008.
 >
 > **Added 2026-12-21 (developer decision): the umbrella enforcement feature flag (FR-028) is part of 008** and is
 > delivered with the exception handling. 007 removed its own intake flag, so until FR-028 is done the hearing confirmed
-> intake runs wherever the workflow's JMS listeners run. When 008 is regenerated, FR-028 and its tasks stay in scope.
+> intake runs wherever the workflow's JMS listeners run. FR-028 is delivered first (plan delivery phase 0).
 
 ## Context
 
@@ -132,7 +132,7 @@ Listing confirms a hearing for an enforcement case. Libra is told about it, even
 briefly unavailable, and an older confirmation never overwrites a newer one.
 
 **Why this priority**: Today a failed confirmation is only logged and the message is acknowledged anyway: it is lost.
-It is P2 because it moves the flow between services (Q1), which is larger work.
+It is P2 because it is larger work than the team email; feature 007 already moved the flow to this service (Q1).
 
 **Independent Test**: Confirm a hearing while Libra is unreachable, then reachable; Libra gets the confirmation once.
 Send an older confirmation for the same case and hearing after a newer one; Libra keeps the newer one.
@@ -193,20 +193,26 @@ its held NOWs failed.
 
 ### User Story 6 - A share is not lost when this service is down (Priority: P3)
 
-The results Function App calls this service to start a hearing-resulted flow. If this service is down or busy, the
-Function App retries the call; it never retries a call this service refused.
+The results Function App calls this service to start a hearing-resulted flow. If this service is down or busy for a
+short time, the Function App's standard retries deliver the call; if it is down longer, the share's run ends failed,
+visible and restartable, and is never reported as successful.
 
-**Why this priority**: In scope (Q6, 3A) but the change is in the Function App, outside this repository; this service
-only has to answer in a way the Function App can act on.
+**Why this priority**: In scope (Q6, 3A). Decided on 2026-12-22 (developer decision): no change in the Function App.
+Its context is shared by many features, and the enforcement call already follows that context's standard pattern:
+its shared HTTP retry and the orchestrator's activity retry, plus FR-002a of feature 003 (CIMD-4530), which makes a
+share whose notification finally fails end failed and restartable. This service only has to answer in a way that
+pattern can act on (research R12).
 
-**Independent Test**: With this service unavailable, the Function App's call is retried until it is accepted; a call
-answered 400, 403 or 409 is not retried.
+**Independent Test**: With this service unavailable for a short time, the Function App's call is retried and accepted;
+unavailable for longer, the share's run ends failed, and a restart after recovery is accepted once (a repeated call
+gets the same answer and notification id).
 
 **Acceptance Scenarios**:
 
-1. **Given** this service answers 408, 429 or 5xx, or cannot be reached, **When** the Function App gets that answer,
-   **Then** it retries the call.
-2. **Given** this service answers 400, 403 or 409, **When** the Function App gets that answer, **Then** it does not retry.
+1. **Given** this service answers 5xx or cannot be reached for a short time, **When** the Function App calls it,
+   **Then** the Function App's standard retries deliver the call.
+2. **Given** this service stays unavailable longer than those retries, **When** they run out, **Then** the share's run
+   ends failed (FR-002a, feature 003), visible to support, and its restart after recovery is accepted once.
 
 ---
 
@@ -220,10 +226,19 @@ answered 400, 403 or 409 is not retried.
 - The service stops while a call is in flight, in any flow: the sweeper marks the record "outcome unknown" and parks it.
 - The status cannot be saved after the last retry (database unavailable): the job is still parked, so nothing is lost.
 - Reference data or the results cache is unavailable: treated as "not delivered" (retried), never as "no data".
+- Reference data cannot be reached for a hearing's courtroom: the confirmation is retried, then parked; it is not sent
+  with the court centre code.
+- An enforcement case has no case URN in Progression: the confirmation is parked as rejected (code
+  `CASE_URN_MISSING`); AMS restarts it once the case URN is in Progression.
 - The gateway itself cannot be reached: "not delivered" for the workflow.
 - A hearing-confirmed message for a case that is not an enforcement case: acknowledged and dropped, as today, only when
   Progression answered; never when Progression could not be reached.
 - A parked job is restarted twice by mistake: the second run finds nothing left to send.
+- A share's request cannot be built from CP's data (a mapping failure, e.g. a missing jail days prompt): it is parked
+  at once as rejected, with the mapping reason as its code; once the data is fixed in CP, AMS restarts it and the share
+  is mapped and sent again (developer decision 2026-12-22, US2).
+- A hearing-confirmed message keeps failing to save (database down for long): the broker stops redelivering it after
+  its limit and keeps it on its dead-letter queue; AMS replays it from there once the database is back (FR-019).
 
 ## Requirements *(mandatory)*
 
@@ -236,7 +251,9 @@ answered 400, 403 or 409 is not retried.
   answer for each, instead of one answer for every failure (CIMD-4635). A connection that could not be opened is "not
   delivered"; a reply that did not arrive in time is "outcome unknown".
 - **FR-003**: Lookups the flows depend on (Progression, reference data, the results cache) MUST report "unavailable"
-  separately from "not found", so an outage is retried instead of being treated as missing data.
+  separately from "not found", so an outage is retried instead of being treated as missing data. For hearing confirmed,
+  a courtroom lookup that cannot get an answer is retried; only a hearing with no room, or a room with no OU code, falls
+  back to the court centre code (feature 007's rule).
 
 **Send steps (all calls to Libra)**
 
@@ -280,9 +297,14 @@ answered 400, 403 or 409 is not retried.
 
 **Hearing confirmed (Q1)**
 
-- **FR-018**: This service MUST receive the hearing-confirmed messages, keep one record per case and hearing, and send
-  the confirmation to Libra through the gateway; the gateway MUST only forward the call.
-- **FR-019**: A hearing-confirmed message MUST be saved before it is acknowledged.
+- **FR-018**: This service MUST keep one record per case and hearing for the hearing-confirmed messages it receives, and
+  send the confirmation to Libra through the gateway; the gateway MUST only forward the call. (Receiving the messages
+  here and the gateway's forward were delivered by feature 007, with its business rules unchanged; this feature
+  changes two of them (FR-003, Edge Cases) and adds the record.)
+- **FR-019**: A hearing-confirmed message MUST be saved before it is acknowledged. A message that cannot be read is
+  acknowledged and logged, as today; a message that cannot be saved is redelivered a limited number of times (the
+  broker's limit), after which it stays on the broker's dead-letter queue for AMS, never lost silently and never in an
+  endless loop.
 - **FR-020**: A Progression lookup that fails MUST be retried, never treated as "not an enforcement case".
 - **FR-021**: A newer confirmation for the same case and hearing MUST replace a pending or parked one; an older one MUST
   be dropped.
@@ -290,14 +312,16 @@ answered 400, 403 or 409 is not retried.
   requests only from this service and MUST NOT be reachable from outside the platform's internal network. It uses the
   same mechanism as the hearing-resulted endpoint: network isolation (no public ingress), set in the gateway's
   deployment values. Token-based service-to-service authentication stays the later step already agreed for the
-  hearing-resulted endpoint (spec 001, FR-018), owned by the Tech Lead (constitution VIII).
+  hearing-resulted endpoint (spec 001, FR-018), owned by the Tech Lead (constitution VIII). Delivered by feature 007
+  (its FR-013); this feature keeps it when it changes the endpoint's answers.
 
 **Team email (CIMD-4548/4543 FR-017)**
 
 - **FR-022**: A team email step that still fails after its last retry MUST be parked (FR-009), and restarting it MUST run
   only the failed step and those after it.
-- **FR-023**: A failed inbox lookup and a wait for the document service or GOV.UK Notify MUST end in a retried, then
-  parked, failure; never only a log line, and never a wait without a time limit.
+- **FR-023**: A failed inbox lookup MUST be retried, then parked. A wait for the document service or GOV.UK Notify MUST
+  have a time limit; when it is passed, the step MUST be parked (with an "outcome unknown" code for the email, since
+  Notify may have sent it). A failure here MUST never end in only a log line.
 
 **Duplicates at Libra**
 
@@ -322,6 +346,14 @@ answered 400, 403 or 409 is not retried.
   whether the flag also covers the other CCT-1222 contexts (hearing-nows, the results-processing Function App) or each
   has its own, and whether a platform feature-toggle service should be used instead of an environment variable.]
 
+**Logging and correlation (CPP logging standard)**
+
+- **FR-029**: Every log line written while a job runs or a hearing-confirmed message is handled MUST carry the flow
+  record id and, for a job, its task name in its log context, so AMS can follow one share, confirmation or team email
+  across retries, parks and restarts. For a hearing-confirmed message, which can cover several cases, the ids are the
+  hearing id and the message id; each case's record id appears once its job runs. Calls to other services keep
+  carrying the trace context.
+
 **Data protection**
 
 - **FR-025**: Job data, logs, status and error fields MUST hold ids and codes only: no payload, no personal data, no free
@@ -329,8 +361,9 @@ answered 400, 403 or 409 is not retried.
 
 **Function App (3A)**
 
-- **FR-026**: This service MUST keep answering the Function App with 202, 400, 403, 409 or 503 as today, so the Function
-  App can retry 408, 429, 5xx and connection failures, and never 400, 403 or 409 (change made in the Function App).
+- **FR-026**: This service MUST keep answering the Function App with 202, 400, 403, 409 or 503 as today, and a repeated
+  call MUST get the same answer (202 with the same notification id), so the Function App's standard retries and a
+  restart of a failed run are safe. The Function App is not changed (developer decision 2026-12-22, research R12).
 
 ### Key Entities
 
@@ -375,11 +408,19 @@ answered 400, 403 or 409 is not retried.
   share, and the gateway's hearing-resulted contract.
 - The jobs table and job scheduler (cp-task-manager) this service already uses also run the hearing-confirmed jobs; no
   new database is added to the gateway (Q1).
+- Hearing confirmed builds on feature 007: its listener, its own durable subscription and selector, its Progression
+  and courtroom lookups and their timeouts stay; the decision rules move into the retried task unchanged, except the
+  two decided on 2026-12-22 (FR-003; Edge Cases).
 - Case creation (Flow 1) is out of scope and tracked in a separate ticket.
-- The Function App's retry change (FR-026, story 6) is made in the Function App's own repository.
+- The Function App is not changed (FR-026, story 6): its standard retry pattern and feature 003's FR-002a are kept
+  (research R12).
 - The hearing-nows side of the failure event (story 5) is a change in hearing-nows; this feature defines and publishes
   the event.
 - The workflow's TEMP DIAGNOSTICS logging is removed before this reaches main; FR-025 applies to the code that stays.
+- **Retention (O-6)**: how long hearing confirmation records and parked jobs are kept is not yet defined (HMCTS data
+  protection requires it). Until it is answered they are kept, like the workflow's other enforcement records.
+- **ADRs**: the parking and restart mechanism (O-3) and the umbrella flag mechanism (O-5) are recorded as Proposed ADRs
+  before code starts (HMCTS standards: data-handling decisions and managed-service deviations need an ADR).
 - **Umbrella feature flag (FR-028, O-5 interim)**: an environment variable per service, proposed `ENFORCEMENT_ENABLED`
   (`cp.enforcement.enabled`), default `false`, set to `true` in STE (and later environments at go-live) in
   `cpp-aks-deploy`. While off, the notification endpoint answers 503 so nothing is accepted and the gateway answers 503

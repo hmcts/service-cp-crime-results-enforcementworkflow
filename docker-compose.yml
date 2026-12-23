@@ -7,6 +7,8 @@ services:
       DATASOURCE_URL: jdbc:postgresql://postgres:5432/enforcementworkflowdb
       # Dependencies on the host when run from compose (bootRun uses the localhost defaults instead)
       SPRING_PROFILES_ACTIVE: docker
+      # Feature 008 (FR-028): the umbrella enforcement feature flag is off by default; on for local runs
+      ENFORCEMENT_ENABLED: "true"
       ARTEMIS_BROKER_URL: tcp://host.docker.internal:61616
       # Topic of the GOB data event on the local Artemis (cpp-developers-docker)
       CP_MESSAGING_PUBLIC_EVENT_TOPIC: jms.topic.public.event

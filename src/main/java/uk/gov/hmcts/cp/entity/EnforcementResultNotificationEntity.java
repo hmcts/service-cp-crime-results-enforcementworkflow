@@ -78,6 +78,15 @@ public class EnforcementResultNotificationEntity {
     @Column(name = "last_error", length = 255)
     private String lastError;
 
+    /** Feature 008: why the current step failed; null while it has not failed. */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "failure_kind", length = 20)
+    private FailureKind failureKind;
+
+    /** Feature 008 (R9): when the row started waiting for the document service or Notify; read by the wait sweeper. */
+    @Column(name = "waiting_since")
+    private Instant waitingSince;
+
     @Column(name = "purged_at")
     private Instant purgedAt;
 

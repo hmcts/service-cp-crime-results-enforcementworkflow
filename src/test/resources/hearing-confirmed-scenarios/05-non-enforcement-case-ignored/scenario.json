@@ -2,6 +2,7 @@
   "description": "The case's prosecuting authority isn't GAPGD00: no callback",
   "event": {
     "confirmedHearing": {
+      "id": "bc5eb374-f219-5828-897a-f8a2a68745db",
       "courtCentre": {
         "code": "B01LY00"
       },

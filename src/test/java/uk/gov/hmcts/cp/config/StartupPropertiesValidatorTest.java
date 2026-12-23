@@ -22,6 +22,9 @@ class StartupPropertiesValidatorTest {
 
     private static final String PROGRESSION_USER = "5f1a6c2e-0000-4000-8000-00000000aa03";
 
+    /** The umbrella enforcement feature flag (feature 008, FR-028); on unless a test turns it off. */
+    private boolean enforcementOn = true;
+
     private StartupPropertiesValidator validator(final String resultsUser, final String refdataUser) {
         return validator(resultsUser, refdataUser, false, true, "tcp://artemis-artemis-activemq:61616", "public.event");
     }
@@ -37,7 +40,8 @@ class StartupPropertiesValidatorTest {
         if (dockerProfile) {
             environment.setActiveProfiles("docker");
         }
-        return new StartupPropertiesValidator(results, clients, environment, listenersOn, topic, brokerUrl,
+        return new StartupPropertiesValidator(results, clients, environment, new EnforcementFlag(enforcementOn), listenersOn,
+                topic, brokerUrl,
                 "jdbc:postgresql://psf-ste-ccm01-results.postgres.example:5432/enforcementworkflowdb");
     }
 
@@ -85,6 +89,24 @@ class StartupPropertiesValidatorTest {
                 .doesNotThrowAnyException();
         assertThat(output).contains("hearingConfirmedIntake=running").contains("progressionHost=ste01-internal.ingress01.ste.nl.example")
                 .doesNotContain(PROGRESSION_USER);
+    }
+
+    // ---- Feature 008 (FR-028): the umbrella enforcement feature flag joins the intake's start conditions ----
+
+    @Test
+    void enforcement_off_should_stop_the_intake_without_needing_the_progression_user(final CapturedOutput output) {
+        enforcementOn = false;
+        clients.getProgression().setCjscppuid("");
+        assertThatCode(() -> validator(RESULTS_USER, REFDATA_USER, true, true, "tcp://artemis:61616", "public.event").afterPropertiesSet())
+                .doesNotThrowAnyException();
+        assertThat(output).contains("enforcement=off").contains("hearingConfirmedIntake=stopped");
+    }
+
+    @Test
+    void enforcement_on_should_be_stated(final CapturedOutput output) {
+        clients.getProgression().setCjscppuid(PROGRESSION_USER);
+        validator(RESULTS_USER, REFDATA_USER, true, true, "tcp://artemis:61616", "public.event").afterPropertiesSet();
+        assertThat(output).contains("enforcement=on").contains("hearingConfirmedIntake=running");
     }
 
     // without the docker profile the intake listener is not loaded, so nothing is checked and it says off
@@ -146,7 +168,8 @@ class StartupPropertiesValidatorTest {
     void startup_line_should_show_the_database_host_without_a_jdbc_prefix(final CapturedOutput output) {
         results.getResults().setCjscppuid(RESULTS_USER);
         clients.getReferenceData().setCjscppuid(REFDATA_USER);
-        new StartupPropertiesValidator(results, clients, new MockEnvironment(), false, "public.event", "tcp://artemis:61616",
+        new StartupPropertiesValidator(results, clients, new MockEnvironment(), new EnforcementFlag(true), false, "public.event",
+                "tcp://artemis:61616",
                 "postgresql://db.example:5432/enforcementworkflowdb").afterPropertiesSet();
 
         assertThat(output).contains("databaseHost=db.example").contains("hearingConfirmedIntake=stopped");

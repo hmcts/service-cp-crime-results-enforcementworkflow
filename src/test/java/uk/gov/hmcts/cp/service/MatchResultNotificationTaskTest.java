@@ -61,7 +61,7 @@ class MatchResultNotificationTaskTest {
     private final ResultNotificationBlobClient blobClient = mock(ResultNotificationBlobClient.class);
     private final ResultNotificationPayloadBuilder payloadBuilder = mock(ResultNotificationPayloadBuilder.class);
     private final ResultNotificationProperties properties = new ResultNotificationProperties();
-    private final ResultNotificationRetries retries = new ResultNotificationRetries(properties);
+    private final ResultNotificationRetries retries = new ResultNotificationRetries(properties, new JobParking(new io.micrometer.core.instrument.simple.SimpleMeterRegistry()));
     private final MatchResultNotificationTask task = new MatchResultNotificationTask(store, triggerStore, resultsSource,
             caseSelector, resultCodeResolver, triggerShortCodeMatcher, enforcementAreaClient, docGeneratorClient, blobClient,
             payloadBuilder, properties, retries);
@@ -114,12 +114,13 @@ class MatchResultNotificationTaskTest {
     }
 
     @Test
-    void inbox_not_found_should_mark_the_row_and_never_dispatch() {
+    // feature 008 (R9; tasks T049): parked at once as rejected, with retries left
+    void inbox_not_found_should_mark_the_row_park_at_once_and_never_dispatch() {
         givenSelectedDefendant(false);
         when(triggerShortCodeMatcher.matches(any(), eq(Area.ENFORCEMENT))).thenReturn(true);
         when(enforcementAreaClient.findTeamInbox(10)).thenReturn(Optional.empty());
 
-        task.execute(info(3));
+        ParkedAssertions.assertParked(task.execute(info(3)));
 
         verify(store).markInboxNotFound(ID, "010", Area.ENFORCEMENT);
         verify(blobClient, never()).uploadPayload(any(), any(), any());
@@ -243,7 +244,8 @@ class MatchResultNotificationTaskTest {
     }
 
     @Test
-    void doc_generation_failure_should_be_retried_then_marked_doc_failed_on_the_last_attempt() {
+    // feature 008 (FR-022; tasks T049): parked after the last retry, not completed
+    void doc_generation_failure_should_be_retried_then_marked_doc_failed_and_parked_on_the_last_attempt() {
         givenSelectedDefendant(false);
         when(triggerShortCodeMatcher.matches(any(), eq(Area.ENFORCEMENT))).thenReturn(true);
         when(enforcementAreaClient.findTeamInbox(10)).thenReturn(Optional.of(new TeamInbox("team@example.gov.uk")));
@@ -256,8 +258,42 @@ class MatchResultNotificationTaskTest {
 
         final ExecutionInfo last = task.execute(info(1));
 
-        assertThat(last.getExecutionStatus()).isEqualTo(ExecutionStatus.COMPLETED);
-        verify(store).markDocFailed(ID, "DocGenerationUnavailableException");
+        ParkedAssertions.assertParked(last);
+        // feature 008 (FR-022): the row goes back to REQUESTED first, so each retry requests the document again
+        final org.mockito.InOrder order = org.mockito.Mockito.inOrder(store);
+        order.verify(store).markDocRequested(eq(ID), any(), any(), any(), any(), any(), any());
+        order.verify(store).reopenDocRequest(ID);
+        order.verify(store).markDocFailed(ID, "DocGenerationUnavailableException", uk.gov.hmcts.cp.entity.FailureKind.NOT_DELIVERED);
+    }
+
+    // feature 008 (FR-022; tasks T049): a restart of a parked document or inbox step matches again and requests the
+    // document once; a row past the document step (or done) is never matched again
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.EnumSource(value = ResultNotificationStatus.class, names = {"DOC_FAILED", "INBOX_NOT_FOUND"})
+    void a_restart_of_a_parked_match_should_request_the_document_again(final ResultNotificationStatus parked) {
+        givenSelectedDefendant(false);
+        when(store.find(ID)).thenReturn(Optional.of(row(NotificationType.FIRST_SHARE, parked)));
+        when(triggerShortCodeMatcher.matches(any(), eq(Area.ENFORCEMENT))).thenReturn(true);
+        when(enforcementAreaClient.findTeamInbox(10)).thenReturn(Optional.of(new TeamInbox("team@example.gov.uk")));
+        when(payloadBuilder.buildResultShortCodes(any(), any(), eq(Area.ENFORCEMENT))).thenReturn("[]");
+        when(payloadBuilder.buildDocGenPayload(any(), any(), any(), any(), any(), any())).thenReturn("{}");
+        when(blobClient.uploadPayload(any(), any(), any())).thenReturn("payload-url");
+        when(blobClient.destinationUrl(ID)).thenReturn("destination-url");
+
+        assertThat(task.execute(info(1)).getExecutionStatus()).isEqualTo(ExecutionStatus.COMPLETED);
+
+        verify(docGeneratorClient).generateDocument(any());
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.EnumSource(value = ResultNotificationStatus.class,
+            names = {"DOC_REQUESTED", "DOC_READY", "EMAIL_REQUESTED", "SENT", "EMAIL_FAILED"})
+    void a_row_past_the_document_step_should_never_be_matched_again(final ResultNotificationStatus status) {
+        when(store.find(ID)).thenReturn(Optional.of(row(NotificationType.FIRST_SHARE, status)));
+
+        assertThat(task.execute(info(1)).getExecutionStatus()).isEqualTo(ExecutionStatus.COMPLETED);
+
+        verify(docGeneratorClient, never()).generateDocument(any());
     }
 
     // constitution Principle IV: no defendant name/DOB/NINO/address/bank detail ever reaches a log line this feature
@@ -325,5 +361,53 @@ class MatchResultNotificationTaskTest {
 
     private static <T> T eq(final T value) {
         return org.mockito.ArgumentMatchers.eq(value);
+    }
+
+    // feature 008 review: an email Notify rejected is parked with a MATCH job; its restart reads the inbox again
+    @Test
+    void a_restart_of_a_rejected_email_should_match_again() {
+        givenSelectedDefendant(false);
+        final EnforcementResultNotificationEntity rejected = row(NotificationType.FIRST_SHARE, ResultNotificationStatus.EMAIL_FAILED);
+        rejected.setFailureKind(uk.gov.hmcts.cp.entity.FailureKind.REJECTED);
+        when(store.find(ID)).thenReturn(Optional.of(rejected));
+        when(triggerShortCodeMatcher.matches(any(), eq(Area.ENFORCEMENT))).thenReturn(true);
+        when(enforcementAreaClient.findTeamInbox(10)).thenReturn(Optional.of(new TeamInbox("fixed-team@example.gov.uk")));
+        when(payloadBuilder.buildResultShortCodes(any(), any(), eq(Area.ENFORCEMENT))).thenReturn("[]");
+        when(payloadBuilder.buildDocGenPayload(any(), any(), any(), any(), any(), any())).thenReturn("{}");
+        when(blobClient.uploadPayload(any(), any(), any())).thenReturn("payload-url");
+        when(blobClient.destinationUrl(ID)).thenReturn("destination-url");
+
+        task.execute(info(1));
+
+        verify(enforcementAreaClient).findTeamInbox(10);
+        verify(store).markDocRequested(eq(ID), any(), any(), eq("fixed-team@example.gov.uk"), any(), any(), any());
+    }
+
+    // an email that failed for another reason restarts from DISPATCH, never from MATCH
+    @Test
+    void an_email_failed_otherwise_should_not_be_matched_again() {
+        final EnforcementResultNotificationEntity failed = row(NotificationType.FIRST_SHARE, ResultNotificationStatus.EMAIL_FAILED);
+        failed.setFailureKind(uk.gov.hmcts.cp.entity.FailureKind.NOT_DELIVERED);
+        when(store.find(ID)).thenReturn(Optional.of(failed));
+
+        assertThat(task.execute(info(1)).getExecutionStatus()).isEqualTo(ExecutionStatus.COMPLETED);
+        verify(docGeneratorClient, never()).generateDocument(any());
+    }
+
+    // feature 008 review: any failure of the generate-document step sets the row back, not only the client's own
+    @Test
+    void any_generate_document_failure_should_set_the_row_back() {
+        givenSelectedDefendant(false);
+        when(triggerShortCodeMatcher.matches(any(), eq(Area.ENFORCEMENT))).thenReturn(true);
+        when(enforcementAreaClient.findTeamInbox(10)).thenReturn(Optional.of(new TeamInbox("team@example.gov.uk")));
+        when(payloadBuilder.buildResultShortCodes(any(), any(), eq(Area.ENFORCEMENT))).thenReturn("[]");
+        when(payloadBuilder.buildDocGenPayload(any(), any(), any(), any(), any(), any())).thenReturn("{}");
+        when(blobClient.uploadPayload(any(), any(), any())).thenReturn("payload-url");
+        when(blobClient.destinationUrl(ID)).thenReturn("destination-url");
+        org.mockito.Mockito.doThrow(new IllegalStateException("no template id")).when(docGeneratorClient).generateDocument(any());
+
+        assertThat(task.execute(info(2)).isShouldRetry()).isTrue();
+
+        verify(store).reopenDocRequest(ID);
     }
 }

@@ -53,4 +53,12 @@ class NotificationExceptionHandlerTest {
         assertThat(handler.rejected(new NotificationRejectedException(NotificationRejectedException.Reason.CONFLICT, "m"))
                 .getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
     }
+
+    @Test
+    void enforcement_off_should_be_503_enforcement_disabled() {
+        final ResponseEntity<ErrorResponse> response = handler.disabled(new EnforcementDisabledException());
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+        assertThat(response.getBody().getError()).isEqualTo("ENFORCEMENT_DISABLED");
+    }
 }

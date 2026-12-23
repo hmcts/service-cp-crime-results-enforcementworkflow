@@ -47,12 +47,17 @@ public class RestClientConfig {
         return builderWithTimeouts(results.getConnectTimeout(), results.getReadTimeout());
     }
 
-    /** Feature 005: System Doc Generator BYO-FS {@code generate-document} command (contracts/system-doc-generator-byo-fs.md). */
+    /**
+     * Feature 005: System Doc Generator BYO-FS {@code generate-document} command (contracts/system-doc-generator-byo-fs.md).
+     * HTTP/1.1, like {@link #progressionRestClientBuilder}: found in feature 008 that every call was reset
+     * ({@code RST_STREAM}) over H2 against the test HTTP/2 server. Until then a failed call went unseen, because the retry
+     * took the row's {@code DOC_REQUESTED} as done; the command-api is servlet-based, as Progression's is.
+     */
     @Bean(name = "docGeneratorRestClientBuilder")
     @Scope(PROTOTYPE)
     public RestClient.Builder docGeneratorRestClientBuilder(final ClientProperties properties) {
         final ClientProperties.DocGenerator docGenerator = properties.getDocGenerator();
-        return builderWithTimeouts(docGenerator.getConnectTimeout(), docGenerator.getReadTimeout());
+        return http11BuilderWithTimeouts(docGenerator.getConnectTimeout(), docGenerator.getReadTimeout());
     }
 
     /**
@@ -66,13 +71,17 @@ public class RestClientConfig {
     @Scope(PROTOTYPE)
     public RestClient.Builder progressionRestClientBuilder(final ClientProperties properties) {
         final ClientProperties.Progression progression = properties.getProgression();
+        return http11BuilderWithTimeouts(progression.getConnectTimeout(), progression.getReadTimeout());
+    }
+
+    /* default */ static RestClient.Builder http11BuilderWithTimeouts(final Duration connectTimeout, final Duration readTimeout) {
         @SuppressWarnings("PMD.CloseResource") // wrapped into requestFactory below and kept open for the bean's lifetime, not closed here
         final HttpClient httpClient = HttpClient.newBuilder()
                 .version(HttpClient.Version.HTTP_1_1)
-                .connectTimeout(progression.getConnectTimeout())
+                .connectTimeout(connectTimeout)
                 .build();
         final JdkClientHttpRequestFactory requestFactory = new JdkClientHttpRequestFactory(httpClient);
-        requestFactory.setReadTimeout(progression.getReadTimeout());
+        requestFactory.setReadTimeout(readTimeout);
         return RestClient.builder().requestFactory(requestFactory);
     }
 

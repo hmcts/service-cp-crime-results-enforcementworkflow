@@ -5,6 +5,7 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
@@ -44,8 +45,9 @@ public class ProsecutionCaseClient {
     }
 
     /**
-     * Returns empty if the case isn't found or the call fails - callers treat a failed/missing
-     * lookup as "can't confirm this is Enforcement", not as a fatal error for the whole event.
+     * Empty only when Progression answers 404 (no such case: not an enforcement case). Since feature 008 (FR-020, research
+     * R6) any other failure throws {@link ProgressionUnavailableException}, so the confirmation is retried, never read as
+     * "not an enforcement case".
      */
     public Optional<ProsecutionCaseDetails> findByCaseId(final UUID caseId) {
         Optional<ProsecutionCaseDetails> result = Optional.empty();
@@ -62,9 +64,15 @@ public class ProsecutionCaseClient {
                     .map(identifier -> new ProsecutionCaseDetails(identifier.prosecutionAuthorityOUCode(), identifier.caseUrn()));
         } catch (final RestClientResponseException e) {
             // status only: the error body can echo case data (constitution IV)
-            log.error("Failed to look up prosecution case {} from Progression: HTTP {}", caseId, e.getStatusCode().value());
+            if (e.getStatusCode().value() == HttpStatus.NOT_FOUND.value()) {
+                log.info("Prosecution case {} not found in Progression", caseId);
+            } else {
+                log.error("Failed to look up prosecution case {} from Progression: HTTP {}", caseId, e.getStatusCode().value());
+                throw new ProgressionUnavailableException("Progression case lookup failed: HTTP " + e.getStatusCode().value(), e);
+            }
         } catch (final RestClientException e) {
             log.error("Failed to look up prosecution case {} from Progression: {}", caseId, e.getClass().getSimpleName());
+            throw new ProgressionUnavailableException("Progression case lookup failed: " + e.getClass().getSimpleName(), e);
         }
         return result;
     }

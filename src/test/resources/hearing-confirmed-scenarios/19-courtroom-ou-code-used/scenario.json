@@ -2,6 +2,7 @@
   "description": "CIMD-3701 defect: hearing allocated to Courtroom 01 at Lavender Hill (B01LY00) - courtHearingLocation is the courtroom's OU code from Reference Data (B01LY01), as in the STE defect",
   "event": {
     "confirmedHearing": {
+      "id": "4d72c5d3-9585-5045-b63b-0b248b971cdc",
       "courtCentre": {
         "id": "f8254db1-1683-483e-afb3-b87fde5a0a26",
         "code": "B01LY00",

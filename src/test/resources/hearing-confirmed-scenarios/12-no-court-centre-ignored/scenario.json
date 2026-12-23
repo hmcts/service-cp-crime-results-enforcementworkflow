@@ -2,6 +2,7 @@
   "description": "No court centre code on the event: nothing to confirm, no callback",
   "event": {
     "confirmedHearing": {
+      "id": "31ee58ec-e348-5107-ae22-4c3c66b0096c",
       "hearingDays": [
         {
           "sittingDay": "2026-07-15T09:30:00.000Z"

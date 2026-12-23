@@ -1,14 +1,15 @@
 package uk.gov.hmcts.cp.client;
 
 import org.junit.jupiter.api.Test;
-import uk.gov.hmcts.cp.config.ClientProperties;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.web.client.RestClient;
+import uk.gov.hmcts.cp.config.ClientProperties;
 import uk.gov.hmcts.cp.config.PayloadJson;
+import uk.gov.hmcts.cp.entity.FailureKind;
 import uk.gov.hmcts.cp.openapi.api.EnforcementHearingApi;
 import uk.gov.hmcts.cp.openapi.model.ConfirmedHearing;
 import uk.gov.hmcts.cp.openapi.model.HearingResultedRequest;
@@ -77,7 +78,7 @@ class EnforcementGatewayClientTest {
         server.expect(requestTo(BASE_URL + "/hearingResulted"))
                 .andRespond(withStatus(BAD_REQUEST).contentType(MediaType.APPLICATION_JSON).body("{\"error\":\"INVALID_PAYLOAD\"}"));
 
-        assertThat(client.submit(minimumRequest())).isEqualTo(new GatewayResult.Failure(400, "error=INVALID_PAYLOAD; libraStatus=; errorCode="));
+        assertThat(client.submit(minimumRequest())).isEqualTo(new GatewayResult.Failure(400, "error=INVALID_PAYLOAD; libraStatus=; errorCode=", FailureKind.REJECTED));
     }
 
     @Test
@@ -86,7 +87,7 @@ class EnforcementGatewayClientTest {
         server.expect(requestTo(BASE_URL + "/hearingResulted"))
                 .andRespond(withStatus(BAD_GATEWAY).contentType(MediaType.APPLICATION_JSON).body(body));
 
-        assertThat(client.submit(minimumRequest())).isEqualTo(new GatewayResult.Failure(502, "error=LIBRA_CALL_FAILED; libraStatus=404; errorCode="));
+        assertThat(client.submit(minimumRequest())).isEqualTo(new GatewayResult.Failure(502, "error=LIBRA_CALL_FAILED; libraStatus=404; errorCode=", FailureKind.OUTCOME_UNKNOWN));
     }
 
     @Test
@@ -94,7 +95,7 @@ class EnforcementGatewayClientTest {
         server.expect(requestTo(BASE_URL + "/hearingResulted")).andRespond(withException(new SocketTimeoutException("Read timed out")));
 
         assertThat(client.submit(minimumRequest()))
-                .isEqualTo(new GatewayResult.Failure(null, "TIMEOUT – outcome at GOB unknown"));
+                .isEqualTo(new GatewayResult.Failure(null, "TIMEOUT – outcome at GOB unknown", FailureKind.OUTCOME_UNKNOWN));
     }
 
     private static HearingResultedRequest minimumRequest() {
@@ -109,14 +110,14 @@ class EnforcementGatewayClientTest {
                 .andRespond(withStatus(BAD_GATEWAY).contentType(MediaType.APPLICATION_JSON).body(body));
 
         assertThat(client.submit(minimumRequest()))
-                .isEqualTo(new GatewayResult.Failure(502, "error=LIBRA_CALL_FAILED; libraStatus=400; errorCode=E400"));
+                .isEqualTo(new GatewayResult.Failure(502, "error=LIBRA_CALL_FAILED; libraStatus=400; errorCode=E400", FailureKind.OUTCOME_UNKNOWN));
     }
 
     @Test
     void non_json_error_body_should_be_omitted() {
         server.expect(requestTo(BASE_URL + "/hearingResulted")).andRespond(withStatus(BAD_GATEWAY).body("<html>proxy error</html>"));
 
-        assertThat(client.submit(minimumRequest())).isEqualTo(new GatewayResult.Failure(502, "non-JSON error body omitted"));
+        assertThat(client.submit(minimumRequest())).isEqualTo(new GatewayResult.Failure(502, "non-JSON error body omitted", FailureKind.OUTCOME_UNKNOWN));
     }
 
     // any other failure (here an exception that is not an I/O one) is recorded as outcome unknown, never thrown
@@ -127,7 +128,7 @@ class EnforcementGatewayClientTest {
         });
 
         assertThat(client.submit(minimumRequest())).isEqualTo(new GatewayResult.Failure(null,
-                EnforcementGatewayClient.OUTCOME_UNKNOWN_ERROR + ": IllegalStateException"));
+                EnforcementGatewayClient.OUTCOME_UNKNOWN_ERROR + ": IllegalStateException", FailureKind.OUTCOME_UNKNOWN));
     }
 
     @Test
@@ -135,7 +136,7 @@ class EnforcementGatewayClientTest {
         server.expect(requestTo(BASE_URL + "/hearingResulted")).andRespond(withException(new ConnectException("Connection refused")));
 
         assertThat(client.submit(minimumRequest()))
-                .isEqualTo(new GatewayResult.Failure(null, "NOT_SENT – enforcement gateway unreachable"));
+                .isEqualTo(new GatewayResult.Failure(null, "NOT_SENT – enforcement gateway unreachable", FailureKind.NOT_DELIVERED));
     }
 
     @Test
@@ -160,7 +161,7 @@ class EnforcementGatewayClientTest {
                 .andRespond(withStatus(FOUND).header("Location", "https://elsewhere/hearingResulted"));
 
         assertThat(client.submit(minimumRequest()))
-                .isEqualTo(new GatewayResult.Failure(302, "ERROR – outcome at GOB unknown: HTTP 302"));
+                .isEqualTo(new GatewayResult.Failure(302, "ERROR – outcome at GOB unknown: HTTP 302", FailureKind.OUTCOME_UNKNOWN));
     }
 
     // TEMP DIAGNOSTICS: an error response logs the status, url, codes, the gateway's message and Libra's errorDescription,
@@ -173,7 +174,7 @@ class EnforcementGatewayClientTest {
                 .andRespond(withStatus(BAD_GATEWAY).contentType(MediaType.APPLICATION_JSON).body(body));
 
         assertThat(client.submit(minimumRequest()))
-                .isEqualTo(new GatewayResult.Failure(502, "error=LIBRA_CALL_FAILED; libraStatus=404; errorCode=E404"));
+                .isEqualTo(new GatewayResult.Failure(502, "error=LIBRA_CALL_FAILED; libraStatus=404; errorCode=E404", FailureKind.OUTCOME_UNKNOWN));
         assertThat(withoutTempDiagnostics(output.getAll()))
                 .contains("HTTP 502 Bad Gateway (url=" + BASE_URL + "/hearingResulted")
                 .contains("errorCode=E404")
@@ -217,7 +218,7 @@ class EnforcementGatewayClientTest {
     }
 
     @Test
-    void confirm_hearing_should_post_the_four_fields_as_json_and_return_true_on_200(final CapturedOutput output) {
+    void confirm_hearing_should_post_the_four_fields_as_json_and_succeed_on_200(final CapturedOutput output) {
         server.expect(requestTo(CONFIRMED_URL))
                 .andExpect(method(POST))
                 .andExpect(content().contentType(MediaType.APPLICATION_JSON))
@@ -225,38 +226,42 @@ class EnforcementGatewayClientTest {
                         {"caseUrn":"12GD3456789","courtHearingLocation":"B01LY01","dateOfHearing":"2026-07-15","timeOfHearing":"10:00"}""", org.springframework.test.json.JsonCompareMode.STRICT))
                 .andRespond(withStatus(org.springframework.http.HttpStatus.OK));
 
-        assertThat(client.confirmHearing(confirmation())).isTrue();
+        assertThat(client.confirmHearing(confirmation())).isInstanceOf(GatewayResult.Success.class);
         server.verify();
         assertThat(output.getAll()).contains("Enforcement gateway confirmedHearing accepted for caseUrn 12GD3456789 (HTTP 200)");
         assertThat(onlyTempDiagnostics(output.getAll())).isEmpty();
     }
 
     @Test
-    void confirm_hearing_should_return_false_on_502_and_log_the_status_not_the_body(final CapturedOutput output) {
+    // feature 008 (T061): 502 (Libra's answer was not usable) is outcome unknown
+    void confirm_hearing_should_be_outcome_unknown_on_502_and_log_the_status_not_the_body(final CapturedOutput output) {
         server.expect(requestTo(CONFIRMED_URL)).andRespond(withStatus(BAD_GATEWAY).contentType(MediaType.APPLICATION_JSON)
                 .body("{\"error\":\"LIBRA_CALL_FAILED\",\"message\":\"defendant Edward Harrison\"}"));
 
-        assertThat(client.confirmHearing(confirmation())).isFalse();
+        assertThat(client.confirmHearing(confirmation())).isEqualTo(new GatewayResult.Failure(502, "HTTP 502", FailureKind.OUTCOME_UNKNOWN));
         assertThat(output.getAll()).contains("Enforcement gateway confirmedHearing failed for caseUrn 12GD3456789 with HTTP 502")
                 .doesNotContain("Edward").doesNotContain("LIBRA_CALL_FAILED");
         assertThat(onlyTempDiagnostics(output.getAll())).isEmpty();
     }
 
     @Test
-    void confirm_hearing_should_return_false_on_400(final CapturedOutput output) {
+    void confirm_hearing_should_be_rejected_on_400(final CapturedOutput output) {
         server.expect(requestTo(CONFIRMED_URL)).andRespond(withStatus(BAD_REQUEST).body("caseUrn E012345678 invalid"));
 
-        assertThat(client.confirmHearing(confirmation())).isFalse();
+        assertThat(client.confirmHearing(confirmation())).isEqualTo(new GatewayResult.Failure(400, "HTTP 400", FailureKind.REJECTED));
         assertThat(output.getAll()).contains("Enforcement gateway confirmedHearing failed for caseUrn 12GD3456789 with HTTP 400")
                 .doesNotContain("E012345678 invalid");
     }
 
     @Test
-    void confirm_hearing_should_return_false_without_a_response_and_log_the_exception_class_only(final CapturedOutput output) {
+    // feature 008: never sent (connection refused) is not delivered
+    void confirm_hearing_should_be_not_delivered_when_never_sent_and_log_the_exception_class_only(final CapturedOutput output) {
         server.expect(requestTo(CONFIRMED_URL)).andRespond(withException(new ConnectException("Connection refused")));
 
-        assertThat(client.confirmHearing(confirmation())).isFalse();
-        assertThat(output.getAll()).contains("Enforcement gateway confirmedHearing failed for caseUrn 12GD3456789: ResourceAccessException")
+        assertThat(client.confirmHearing(confirmation())).isEqualTo(new GatewayResult.Failure(null,
+                EnforcementGatewayClient.NOT_SENT_UNREACHABLE, FailureKind.NOT_DELIVERED));
+        assertThat(output.getAll()).contains("Enforcement gateway confirmedHearing gave no response for caseUrn 12GD3456789: "
+                        + "ResourceAccessException (not sent)")
                 .doesNotContain("Connection refused")
                 .doesNotContain("at uk.gov.hmcts.cp.client.EnforcementGatewayClient.confirmHearing");
         assertThat(onlyTempDiagnostics(output.getAll())).isEmpty();
@@ -264,19 +269,96 @@ class EnforcementGatewayClientTest {
 
     // a 3xx is not followed and is a failure, as the gateway's LibraClient treated it
     @Test
-    void confirm_hearing_should_return_false_on_a_redirect(final CapturedOutput output) {
+    void confirm_hearing_should_be_outcome_unknown_on_a_redirect(final CapturedOutput output) {
         server.expect(requestTo(CONFIRMED_URL)).andRespond(withStatus(FOUND).header("Location", "https://elsewhere/confirmedHearing"));
 
-        assertThat(client.confirmHearing(confirmation())).isFalse();
+        assertThat(client.confirmHearing(confirmation())).isEqualTo(new GatewayResult.Failure(302, "HTTP 302", FailureKind.OUTCOME_UNKNOWN));
         assertThat(output.getAll()).contains("Enforcement gateway confirmedHearing failed for caseUrn 12GD3456789 with HTTP 302");
     }
 
     // accepted on any 2xx, as the gateway's LibraClient (APIM may answer 202)
     @Test
-    void confirm_hearing_should_return_true_on_202(final CapturedOutput output) {
+    void confirm_hearing_should_succeed_on_202(final CapturedOutput output) {
         server.expect(requestTo(CONFIRMED_URL)).andRespond(withStatus(org.springframework.http.HttpStatus.ACCEPTED));
 
-        assertThat(client.confirmHearing(confirmation())).isTrue();
+        assertThat(client.confirmHearing(confirmation())).isInstanceOf(GatewayResult.Success.class);
         assertThat(output.getAll()).contains("Enforcement gateway confirmedHearing accepted for caseUrn 12GD3456789 (HTTP 202)");
+    }
+
+    // ---- Feature 008 (CIMD-4635, contracts/gateway-failure-responses.md; tasks T022): the kind of every answer ----
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({"400, REJECTED", "422, REJECTED", "504, OUTCOME_UNKNOWN",
+        "502, OUTCOME_UNKNOWN", "500, OUTCOME_UNKNOWN", "404, OUTCOME_UNKNOWN"})
+    void each_gateway_status_should_have_its_failure_kind(final int status, final FailureKind kind) {
+        server.expect(requestTo(BASE_URL + "/hearingResulted"))
+                .andRespond(withStatus(org.springframework.http.HttpStatus.valueOf(status)).contentType(MediaType.APPLICATION_JSON)
+                        .body("{\"error\":\"X\"}"));
+
+        assertThat(client.submit(minimumRequest())).isInstanceOfSatisfying(GatewayResult.Failure.class,
+                failure -> assertThat(failure.kind()).isEqualTo(kind));
+    }
+
+    // ---- Feature 008 (CIMD-4635, research R8; tasks T061): the failure kind of a confirmation ----
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({"422,REJECTED", "504,OUTCOME_UNKNOWN", "500,OUTCOME_UNKNOWN", "503,OUTCOME_UNKNOWN"})
+    void confirm_hearing_failure_kind_should_follow_the_gateway_status(final int status, final FailureKind kind) {
+        server.expect(requestTo(CONFIRMED_URL)).andRespond(withStatus(org.springframework.http.HttpStatusCode.valueOf(status)));
+
+        assertThat(client.confirmHearing(confirmation())).isEqualTo(new GatewayResult.Failure(status, "HTTP " + status, kind));
+    }
+
+    // a timeout after sending: Libra may have it
+    @Test
+    void confirm_hearing_should_be_outcome_unknown_on_a_read_timeout() {
+        server.expect(requestTo(CONFIRMED_URL)).andRespond(withException(new java.net.SocketTimeoutException("Read timed out")));
+
+        assertThat(client.confirmHearing(confirmation())).isEqualTo(new GatewayResult.Failure(null,
+                EnforcementGatewayClient.OUTCOME_UNKNOWN_TIMEOUT, FailureKind.OUTCOME_UNKNOWN));
+    }
+
+    // anything unexpected (never thrown out of the client): outcome unknown, the class name only in the log
+    @Test
+    void confirm_hearing_should_be_outcome_unknown_on_an_unexpected_failure(final CapturedOutput output) {
+        server.expect(requestTo(CONFIRMED_URL)).andRespond(request -> {
+            throw new IllegalStateException("defendant Edward Harrison");
+        });
+
+        assertThat(client.confirmHearing(confirmation())).isInstanceOfSatisfying(GatewayResult.Failure.class,
+                failure -> assertThat(failure.kind()).isEqualTo(FailureKind.OUTCOME_UNKNOWN));
+        assertThat(output.getAll()).contains("confirmedHearing failed for caseUrn 12GD3456789: IllegalStateException").doesNotContain("Edward");
+    }
+
+    // ---- feature 008 review (decision 2026-12-22): a 503 is "not delivered" only when nothing was forwarded ----
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource(delimiter = '|', value = {
+        "{\"error\":\"LIBRA_NOT_DELIVERED\",\"details\":{\"libraStatus\":null}} | NOT_DELIVERED",
+        "{\"error\":\"ENFORCEMENT_DISABLED\"}                                     | NOT_DELIVERED",
+        "no healthy upstream                                                         | NOT_DELIVERED",
+        "upstream connect error or disconnect/reset before headers. reset reason: connection termination | OUTCOME_UNKNOWN",
+        "{\"error\":\"SOMETHING_ELSE\"}                                           | OUTCOME_UNKNOWN",
+        "not json                                                                    | OUTCOME_UNKNOWN"})
+    void a_503_should_be_not_delivered_only_when_nothing_was_forwarded(final String body, final FailureKind kind) {
+        server.expect(requestTo(BASE_URL + "/hearingResulted"))
+                .andRespond(withStatus(org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE).body(body));
+
+        assertThat(client.submit(minimumRequest())).isInstanceOfSatisfying(GatewayResult.Failure.class,
+                failure -> assertThat(failure.kind()).isEqualTo(kind));
+    }
+
+    @Test
+    void a_503_of_the_gateway_to_a_confirmation_should_be_not_delivered() {
+        server.expect(requestTo(CONFIRMED_URL)).andRespond(withStatus(org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE)
+                .contentType(MediaType.APPLICATION_JSON).body("{\"error\":\"LIBRA_NOT_DELIVERED\"}"));
+
+        assertThat(client.confirmHearing(confirmation())).isEqualTo(new GatewayResult.Failure(503, "HTTP 503", FailureKind.NOT_DELIVERED));
+    }
+
+    @Test
+    void a_503_without_a_body_should_be_outcome_unknown() {
+        assertThat(EnforcementGatewayClient.kindOf(503, null)).isEqualTo(FailureKind.OUTCOME_UNKNOWN);
+        assertThat(EnforcementGatewayClient.kindOf(503, " ")).isEqualTo(FailureKind.OUTCOME_UNKNOWN);
     }
 }

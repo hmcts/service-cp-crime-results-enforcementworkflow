@@ -8,6 +8,7 @@ import tools.jackson.core.JacksonException;
 import tools.jackson.databind.ObjectMapper;
 import uk.gov.hmcts.cp.client.ResultNotificationBlobClient;
 import uk.gov.hmcts.cp.entity.EnforcementResultNotificationEntity;
+import uk.gov.hmcts.cp.entity.FailureKind;
 
 import java.time.Instant;
 import java.util.Optional;
@@ -34,6 +35,8 @@ public class ResultNotificationReplyListener {
     private final ResultNotificationStore store;
     private final NotificationStore triggerStore;
     private final ResultNotificationBlobClient blobClient;
+    private final ResultNotificationParker parker;
+    private final ResultNotificationTasks tasks;
     private final ObjectMapper objectMapper;
 
     public void onMessage(final ServiceBusReceivedMessageContext context) {
@@ -59,21 +62,32 @@ public class ResultNotificationReplyListener {
         store.find(id).ifPresent(row -> {
             store.markSent(id);
             logSent(row);
-            blobClient.purge(id);
-            store.markPurged(id);
+            // feature 008: a late notification-sent after a park: the email went, so its parked job is dropped
+            tasks.dropParked(id);
+            // FR-018, feature 008: the blobs go once the email is SENT and the case material attached (the upload reads the
+            // document; a parked upload is restarted from it), by whichever of the two finishes last
+            ResultNotificationBlobs.purgeIfDone(store, blobClient, id);
         });
     }
 
     private void handleFailed(final String body) {
         final NotificationFailed event = objectMapper.readValue(body, NotificationFailed.class);
-        store.markEmailFailed(UUID.fromString(event.notificationId()), event.errorMessage());
+        // feature 008 (FR-023): parked for a restart; Notify's error text may hold the address, so it is not kept (FR-025)
+        failEmail(UUID.fromString(event.notificationId()), FailureKind.NOT_DELIVERED, ResultNotificationParker.EMAIL_NOT_DELIVERED);
     }
 
     private void handleValidationFailed(final String body) {
         final NotificationValidationFailed event = objectMapper.readValue(body, NotificationValidationFailed.class);
-        log.warn("send-email-notification rejected: {} - {}", event.reason(), event.details());
+        // feature 008: the reason and details may echo the command's values (the address), so only the code is logged
+        log.warn("send-email-notification rejected ({})", ResultNotificationParker.EMAIL_REJECTED);
         originalNotificationId(event.originalEventPayload())
-                .ifPresent(id -> store.markEmailFailed(id, event.reason() + ": " + event.details()));
+                .ifPresent(id -> failEmail(id, FailureKind.REJECTED, ResultNotificationParker.EMAIL_REJECTED));
+    }
+
+    private void failEmail(final UUID id, final FailureKind kind, final String code) {
+        if (!parker.failEmail(id, kind, code)) {
+            log.info("Enforcement result notification {}: {} ignored, the row no longer waits", id, code);
+        }
     }
 
     private Optional<UUID> originalNotificationId(final String originalEventPayload) {

@@ -6,6 +6,8 @@ import org.springframework.stereotype.Component;
 import uk.gov.hmcts.cp.client.ResultsUnavailableException;
 import uk.gov.hmcts.cp.entity.EnforcementNotificationEntity;
 import uk.gov.hmcts.cp.entity.FailedStage;
+import uk.gov.hmcts.cp.entity.FailureKind;
+import uk.gov.hmcts.cp.entity.SubmissionStatus;
 import uk.gov.hmcts.cp.entity.HearingResultSubmissionEntity;
 import uk.gov.hmcts.cp.entity.NotificationStatus;
 import uk.gov.hmcts.cp.event.HearingResultedEvent;
@@ -42,12 +44,20 @@ public class ProcessNotificationTask implements ExecutableTask {
     private final HearingResultsSource resultsSource;
     private final HearingResultedProcessor processor;
     private final NotificationRetries retries;
+    private final SubmissionStore submissionStore;
 
     // a failure anywhere in the stage (also reading or updating the notification) is retried, then stored (FR-015): an
     // exception escaping to cp-task-manager on the last attempt would leave a job that never runs again
+    /** Runs in the job's log context (feature 008, FR-029): its record id and task name in the MDC. */
     @Override
-    @SuppressWarnings("PMD.AvoidCatchingGenericException")
     public ExecutionInfo execute(final ExecutionInfo executionInfo) {
+        try (JobLogContext _ = JobLogContext.forJob(executionInfo)) {
+            return runTask(executionInfo);
+        }
+    }
+
+    @SuppressWarnings("PMD.AvoidCatchingGenericException")
+    private ExecutionInfo runTask(final ExecutionInfo executionInfo) {
         final UUID id = NotificationTasks.notificationIdOf(executionInfo.getJobData());
         ExecutionInfo next;
         try {
@@ -88,6 +98,12 @@ public class ProcessNotificationTask implements ExecutableTask {
         TempPayloadLog.info("Stage 1 PROCESS for notification {}: hearingId={}, hearingDate={}, isReshare={}, status={}, retriesRemaining={}",
                 id, notification.getHearingId(), notification.getHearingDate(), notification.isReshare(), notification.getStatus(),
                 executionInfo.getRetryAttemptsRemaining());
+        // feature 008 (R4): a run of a parked share is a restart by support: its failed submissions are reopened (offences
+        // released, never a SUCCEEDED one), so the share is mapped and sent again
+        if (notification.getStatus() == NotificationStatus.STORED_FAILURE && notification.getFailedStage() == FailedStage.PROCESS) {
+            final int reopened = submissionStore.reopenForRestart(id);
+            log.info("Notification {}: restarted from STORED_FAILURE; {} failed submission(s) reopened", id, reopened);
+        }
         store.markProcessing(id);
         ExecutionInfo next;
         try {
@@ -101,6 +117,9 @@ public class ProcessNotificationTask implements ExecutableTask {
                 processor.process(results.get(), id);
                 next = afterProcessing(executionInfo, id);
             }
+        } catch (GobNotDeliveredException e) {
+            // feature 008 (CIMD-4635): nothing reached GOB; retried 10/60/300 s, then parked
+            next = retries.retryOrStore(executionInfo, id, FailedStage.PROCESS, e.getCode());
         } catch (ResultsUnavailableException e) {
             next = retries.retryOrStore(executionInfo, id, FailedStage.PROCESS, "RESULTS_UNAVAILABLE");
         } catch (FirstShareInProgressException e) {
@@ -121,6 +140,15 @@ public class ProcessNotificationTask implements ExecutableTask {
         final ExecutionInfo next;
         if (status.isReadyToPublish()) {
             next = toPublish(executionInfo);
+        } else if (status == NotificationStatus.PROCESSING && sendFailed(store.submissionsOf(id))) {
+            // feature 008 (FR-007): rejected or outcome unknown at GOB: never resent automatically, parked at once
+            final HearingResultSubmissionEntity failed = store.submissionsOf(id).getFirst();
+            next = retries.park(executionInfo, id, FailedStage.PROCESS, failed.getFailureKind(), failed.getErrorDetail());
+        } else if (status == NotificationStatus.PROCESSING && mappingFailed(store.submissionsOf(id))) {
+            // feature 008 (developer decision 2026-12-22): the request could not be built from CP's data; parked at once
+            // for the data to be fixed, then restarted (only the reason is kept as the code, never the detail)
+            final String reason = mappingReasonOf(store.submissionsOf(id).getFirst().getErrorDetail());
+            next = retries.park(executionInfo, id, FailedStage.PROCESS, FailureKind.REJECTED, reason);
         } else if (status == NotificationStatus.PROCESSING) {
             final List<HearingResultSubmissionEntity> rows = store.submissionsOf(id);
             final NotificationStatus outcome = outcomeOf(rows);
@@ -130,10 +158,31 @@ public class ProcessNotificationTask implements ExecutableTask {
                     rows.stream().map(row -> row.getId() + ":" + row.getStatus() + ":" + row.getErrorDetail()).toList());
             log.info("Notification {}: {}", id, outcome);
             next = NotificationRetries.completed(executionInfo);
+        } else if (status == NotificationStatus.STORED_FAILURE) {
+            // feature 008 review: the stale sweeper parked the share (and its job) while this run was finishing: the job
+            // stays parked instead of being completed (deleted), so support can still restart it
+            log.warn("Notification {}: parked while this run was finishing; the job stays parked", id);
+            next = NotificationRetries.keepParked(executionInfo);
         } else {
             next = NotificationRetries.completed(executionInfo);
         }
         return next;
+    }
+
+    /** A send to GOB that failed with a known kind (feature 008): rejected or outcome unknown. */
+    private static boolean sendFailed(final List<HearingResultSubmissionEntity> rows) {
+        return !rows.isEmpty() && rows.getFirst().getStatus() == SubmissionStatus.FAILED && rows.getFirst().getFailureKind() != null;
+    }
+
+    private static boolean mappingFailed(final List<HearingResultSubmissionEntity> rows) {
+        return !rows.isEmpty() && rows.getFirst().getStatus() == SubmissionStatus.MAPPING_FAILED;
+    }
+
+    /** The mapping failure reason (the text before {@code ':'}, e.g. {@code JAIL_DAYS_MISSING}), never the detail after it. */
+    /* default */ static String mappingReasonOf(final String errorDetail) {
+        final String detail = errorDetail == null ? "MAPPING_FAILED" : errorDetail;
+        final int colon = detail.indexOf(':');
+        return colon < 0 ? detail : detail.substring(0, colon);
     }
 
     private static boolean isStoredPublishFailure(final EnforcementNotificationEntity notification) {
@@ -150,7 +199,7 @@ public class ProcessNotificationTask implements ExecutableTask {
                 case SKIPPED_NO_RESULT_CODE -> NotificationStatus.SKIPPED_NO_RESULT_CODE;
                 case SKIPPED_NOTHING_NEW -> NotificationStatus.NO_GOB_DATA;
                 case SUCCEEDED -> NotificationStatus.PUBLISH_REJECTED; // GOB accepted, but its reply could not be read
-                case SENDING, FAILED, MAPPING_FAILED -> NotificationStatus.GOB_FAILED;
+                case SENDING, FAILED, MAPPING_FAILED, NOT_DELIVERED -> NotificationStatus.GOB_FAILED;
             };
         }
         return outcome;

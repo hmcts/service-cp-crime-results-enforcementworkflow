@@ -5,6 +5,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.NestedExceptionUtils;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
@@ -51,8 +52,10 @@ public class CourtroomOuCodeClient {
     }
 
     /**
-     * Returns the first OU code Reference Data maps the courtroom to, as Progression does; empty if
-     * there is no mapping or the call fails - callers fall back to the court centre's own OU code.
+     * Returns the first OU code Reference Data maps the courtroom to, as Progression does; empty when there is no mapping
+     * (404 or no OU code), and callers fall back to the court centre's own OU code. Since feature 008 (FR-003, research
+     * R6) any other failure throws {@link ReferenceDataUnavailableException}: an outage is retried, not read as "no
+     * mapping".
      */
     public Optional<String> findCourtroomOuCode(final UUID courtRoomId) {
         Optional<String> result = Optional.empty();
@@ -68,12 +71,18 @@ public class CourtroomOuCodeClient {
                     .flatMap(codes -> codes.stream().filter(code -> code != null && !code.isBlank()).findFirst());
         } catch (final RestClientResponseException e) {
             // status only, as for the Progression lookup: never the error body
-            log.error("Failed to look up courtroom {} OU code from Reference Data: HTTP {} (url={}" + COURTROOM_MAPPINGS_PATH + ")",
-                    courtRoomId, e.getStatusCode().value(), baseUrl);
+            if (e.getStatusCode().value() == HttpStatus.NOT_FOUND.value()) {
+                log.info("Courtroom {} has no OU code mapping in Reference Data (HTTP 404)", courtRoomId);
+            } else {
+                log.error("Failed to look up courtroom {} OU code from Reference Data: HTTP {} (url={}" + COURTROOM_MAPPINGS_PATH + ")",
+                        courtRoomId, e.getStatusCode().value(), baseUrl);
+                throw new ReferenceDataUnavailableException("Courtroom OU code lookup failed: HTTP " + e.getStatusCode().value(), e);
+            }
         } catch (final RestClientException e) {
             final Throwable rootCause = NestedExceptionUtils.getMostSpecificCause(e);
             log.error("Failed to look up courtroom {} OU code from Reference Data: {} (url={}" + COURTROOM_MAPPINGS_PATH + ", rootCause={})",
                     courtRoomId, e.getClass().getSimpleName(), baseUrl, rootCause.getClass().getName());
+            throw new ReferenceDataUnavailableException("Courtroom OU code lookup failed: " + e.getClass().getSimpleName(), e);
         }
         return result;
     }

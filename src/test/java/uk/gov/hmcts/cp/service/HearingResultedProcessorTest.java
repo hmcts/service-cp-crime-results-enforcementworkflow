@@ -9,6 +9,7 @@ import uk.gov.hmcts.cp.client.EnforcementGatewayClient;
 import uk.gov.hmcts.cp.client.GatewayResult;
 import uk.gov.hmcts.cp.client.ReferenceDataUnavailableException;
 import uk.gov.hmcts.cp.config.HearingResultProperties;
+import uk.gov.hmcts.cp.entity.FailureKind;
 import uk.gov.hmcts.cp.entity.SubmissionStatus;
 import uk.gov.hmcts.cp.event.HearingResultedEvent;
 import uk.gov.hmcts.cp.mapper.HearingResultedRequestMapper;
@@ -226,7 +227,7 @@ class HearingResultedProcessorTest {
         when(resolver.resolve(any(), any())).thenReturn(scCodes());
         when(mapper.map(any(), any(), any(), any())).thenReturn(new MappingResult.Mapped(request));
         when(store.recordSending(any(), anyString(), any())).thenReturn(new SendingRecord.Recorded(UUID.randomUUID()));
-        when(gateway.submit(request)).thenReturn(new GatewayResult.Failure(502, "{}"), new GatewayResult.Success(null, "not json", 200));
+        when(gateway.submit(request)).thenReturn(new GatewayResult.Failure(502, "{}", FailureKind.OUTCOME_UNKNOWN), new GatewayResult.Success(null, "not json", 200));
 
         processor.process(event, NOTIFICATION_ID);
         processor.process(event, NOTIFICATION_ID);
@@ -420,22 +421,75 @@ class HearingResultedProcessorTest {
         when(resolver.resolve(any(), any())).thenReturn(scCodes());
         when(mapper.map(any(), any(), any(), any())).thenReturn(new MappingResult.Mapped(request));
         when(store.recordSending(any(), anyString(), any())).thenReturn(new SendingRecord.Recorded(id));
-        when(gateway.submit(request)).thenReturn(new GatewayResult.Failure(502, "{}"));
+        when(gateway.submit(request)).thenReturn(new GatewayResult.Failure(502, "{}", FailureKind.OUTCOME_UNKNOWN));
 
         processor.process(event, NOTIFICATION_ID);
 
-        verify(store).recordFailed(id, 502, "{}");
+        verify(store).recordFailed(id, 502, "{}", FailureKind.OUTCOME_UNKNOWN);
         verify(gateway, times(1)).submit(request);
     }
 
     @Test
-    void reference_data_unavailable_should_be_recorded_as_not_sent() {
+    // feature 008 (FR-003, FR-006): an unavailable lookup is not delivered: recorded, then retried by Task 1
+    void reference_data_unavailable_should_be_not_delivered_and_retried() {
         when(resolver.resolve(any(), any())).thenThrow(new ReferenceDataUnavailableException("down", new ResourceAccessException("timeout")));
+
+        assertThatThrownBy(() -> processor.process(event, NOTIFICATION_ID))
+                .isInstanceOfSatisfying(GobNotDeliveredException.class, e -> assertThat(e.getCode()).isEqualTo("REFERENCE_DATA_UNAVAILABLE"));
+
+        verify(store).recordNotDelivered(argThat(key -> "E012345678".equals(key.caseUrn())),
+                eq("reference data unavailable (ResourceAccessException)"));
+        verifyNoInteractions(mapper, gateway);
+    }
+
+    // ---- Feature 008 (CIMD-4635, research R3; tasks T024) ----
+
+    @Test
+    void gateway_not_delivered_should_release_the_share_and_be_retried() {
+        final UUID id = UUID.randomUUID();
+        final HearingResultedRequest request = request();
+        when(resolver.resolve(any(), any())).thenReturn(scCodes());
+        when(mapper.map(any(), any(), any(), any())).thenReturn(new MappingResult.Mapped(request));
+        when(store.recordSending(any(), anyString(), any())).thenReturn(new SendingRecord.Recorded(id));
+        when(gateway.submit(request)).thenReturn(new GatewayResult.Failure(503, "error=LIBRA_NOT_DELIVERED", FailureKind.NOT_DELIVERED));
+
+        assertThatThrownBy(() -> processor.process(event, NOTIFICATION_ID))
+                .isInstanceOfSatisfying(GobNotDeliveredException.class, e -> assertThat(e.getCode()).isEqualTo("GATEWAY_NOT_DELIVERED"));
+
+        verify(store).markNotDelivered(id, 503, "error=LIBRA_NOT_DELIVERED");
+        verify(store, never()).recordFailed(any(), any(), any(), any());
+    }
+
+    @Test
+    void gateway_rejected_should_be_recorded_as_failed_with_its_kind() {
+        final UUID id = UUID.randomUUID();
+        final HearingResultedRequest request = request();
+        when(resolver.resolve(any(), any())).thenReturn(scCodes());
+        when(mapper.map(any(), any(), any(), any())).thenReturn(new MappingResult.Mapped(request));
+        when(store.recordSending(any(), anyString(), any())).thenReturn(new SendingRecord.Recorded(id));
+        when(gateway.submit(request)).thenReturn(new GatewayResult.Failure(422, "error=LIBRA_REJECTED", FailureKind.REJECTED));
 
         processor.process(event, NOTIFICATION_ID);
 
-        verify(store).recordNotSent(argThat(key -> "E012345678".equals(key.caseUrn())), eq("reference data unavailable (ResourceAccessException)"));
-        verifyNoInteractions(mapper, gateway);
+        verify(store).recordFailed(id, 422, "error=LIBRA_REJECTED", FailureKind.REJECTED);
+        verify(store, never()).markNotDelivered(any(), any(), any());
+    }
+
+    // the retry of a share that was not delivered processes it again (the store reuses the row); it is not "already sent"
+    @Test
+    void an_earlier_attempt_that_was_not_delivered_should_be_sent_again() {
+        final HearingResultedRequest request = request();
+        when(store.findExisting(NOTIFICATION_ID, CASE_ID, DEFENDANT_ID)).thenReturn(Optional.of(
+                new ExistingSubmission(UUID.randomUUID(), SubmissionStatus.NOT_DELIVERED, java.time.Instant.now())));
+        when(resolver.resolve(any(), any())).thenReturn(scCodes());
+        when(mapper.map(any(), any(), any(), any())).thenReturn(new MappingResult.Mapped(request));
+        when(store.recordSending(any(), anyString(), any())).thenReturn(new SendingRecord.Recorded(UUID.randomUUID()));
+        when(gateway.submit(request)).thenReturn(new GatewayResult.Success(null, "{}", 200));
+
+        processor.process(event, NOTIFICATION_ID);
+
+        verify(gateway).submit(request);
+        verify(store, never()).markInterrupted(any());
     }
 
     @Test

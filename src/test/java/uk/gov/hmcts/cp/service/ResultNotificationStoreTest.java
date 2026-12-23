@@ -125,6 +125,9 @@ class ResultNotificationStoreTest {
         assertThat(entity.getStatus()).isEqualTo(ResultNotificationStatus.INBOX_NOT_FOUND);
         assertThat(entity.getDivisionCode()).isEqualTo("010");
         assertThat(entity.getArea()).isEqualTo(Area.ENFORCEMENT);
+        // feature 008 (R9): parked as rejected, with its code
+        assertThat(entity.getFailureKind()).isEqualTo(uk.gov.hmcts.cp.entity.FailureKind.REJECTED);
+        assertThat(entity.getLastError()).isEqualTo("INBOX_NOT_FOUND");
     }
 
     @Test
@@ -141,26 +144,81 @@ class ResultNotificationStoreTest {
         assertThat(entity.getResultShortCodes()).isEqualTo("[]");
         assertThat(entity.getPayloadFileUri()).isEqualTo("payload-uri");
         assertThat(entity.getDestinationFileUri()).isEqualTo("destination-uri");
+        // feature 008 (R9): the wait starts now, for the wait sweeper; an earlier failure is cleared
+        assertThat(entity.getWaitingSince()).isEqualTo(NOW);
+        assertThat(entity.getFailureKind()).isNull();
+        assertThat(entity.getLastError()).isNull();
     }
 
     @Test
     void mark_doc_ready_should_update_the_status() {
-        givenStoredEntity();
+        givenStoredEntity().setStatus(ResultNotificationStatus.DOC_REQUESTED);
 
-        store.markDocReady(ID);
+        final Runnable next = org.mockito.Mockito.mock(Runnable.class);
+        assertThat(store.markDocReady(ID, next)).isTrue();
+        verify(next).run();
 
         assertThat(saved().getStatus()).isEqualTo(ResultNotificationStatus.DOC_READY);
+        assertThat(saved().getWaitingSince()).isNull();
+    }
+
+    // feature 008 (FR-011): only a row waiting for its document becomes DOC_READY
+    @Test
+    void mark_doc_ready_should_change_nothing_for_a_row_not_waiting() {
+        final EnforcementResultNotificationEntity sent = givenStoredEntity();
+        sent.setStatus(ResultNotificationStatus.SENT);
+
+        final Runnable next = org.mockito.Mockito.mock(Runnable.class);
+        assertThat(store.markDocReady(ID, next)).isFalse();
+        org.mockito.Mockito.verifyNoInteractions(next);
+
+        assertThat(sent.getStatus()).isEqualTo(ResultNotificationStatus.SENT);
+        verify(repository, org.mockito.Mockito.never()).saveAndFlush(org.mockito.ArgumentMatchers.any());
+    }
+
+    // feature 008 (FR-011): an email command that could not be sent goes back to the state it was dispatched from
+    @Test
+    void reopen_email_request_should_set_the_row_back_only_while_it_waits() {
+        final EnforcementResultNotificationEntity entity = givenStoredEntity();
+        entity.setStatus(ResultNotificationStatus.EMAIL_REQUESTED);
+        entity.setWaitingSince(NOW);
+
+        store.reopenEmailRequest(ID, ResultNotificationStatus.EMAIL_FAILED);
+        assertThat(entity.getStatus()).isEqualTo(ResultNotificationStatus.EMAIL_FAILED);
+        assertThat(entity.getWaitingSince()).isNull();
+
+        entity.setStatus(ResultNotificationStatus.SENT);
+        store.reopenEmailRequest(ID, ResultNotificationStatus.DOC_READY);
+        assertThat(entity.getStatus()).isEqualTo(ResultNotificationStatus.SENT);
+    }
+
+    // feature 008 (FR-022): a failed document request goes back to REQUESTED; a row past it is left alone
+    @Test
+    void reopen_doc_request_should_set_a_requested_document_back_to_requested() {
+        final EnforcementResultNotificationEntity entity = givenStoredEntity();
+        entity.setStatus(ResultNotificationStatus.DOC_REQUESTED);
+        entity.setWaitingSince(NOW);
+
+        store.reopenDocRequest(ID);
+        assertThat(entity.getStatus()).isEqualTo(ResultNotificationStatus.REQUESTED);
+        assertThat(entity.getWaitingSince()).isNull();
+
+        entity.setStatus(ResultNotificationStatus.DOC_READY);
+        store.reopenDocRequest(ID);
+        assertThat(entity.getStatus()).isEqualTo(ResultNotificationStatus.DOC_READY);
     }
 
     @Test
     void mark_doc_failed_should_set_status_and_error() {
         givenStoredEntity();
 
-        store.markDocFailed(ID, "DocGenerationUnavailableException");
+        store.markDocFailed(ID, "DocGenerationUnavailableException", uk.gov.hmcts.cp.entity.FailureKind.NOT_DELIVERED);
 
         final EnforcementResultNotificationEntity entity = saved();
         assertThat(entity.getStatus()).isEqualTo(ResultNotificationStatus.DOC_FAILED);
         assertThat(entity.getLastError()).isEqualTo("DocGenerationUnavailableException");
+        assertThat(entity.getFailureKind()).isEqualTo(uk.gov.hmcts.cp.entity.FailureKind.NOT_DELIVERED);
+        assertThat(entity.getWaitingSince()).isNull();
     }
 
     @Test
@@ -170,6 +228,7 @@ class ResultNotificationStoreTest {
         store.markEmailRequested(ID);
 
         assertThat(saved().getStatus()).isEqualTo(ResultNotificationStatus.EMAIL_REQUESTED);
+        assertThat(saved().getWaitingSince()).isEqualTo(NOW);
     }
 
     @Test
@@ -179,17 +238,20 @@ class ResultNotificationStoreTest {
         store.markSent(ID);
 
         assertThat(saved().getStatus()).isEqualTo(ResultNotificationStatus.SENT);
+        assertThat(saved().getWaitingSince()).isNull();
+        assertThat(saved().getFailureKind()).isNull();
     }
 
     @Test
     void mark_email_failed_should_set_status_and_error() {
         givenStoredEntity();
 
-        store.markEmailFailed(ID, "GATEWAY_REJECTED");
+        store.markEmailFailed(ID, "GovUkNotifyUnavailableException", uk.gov.hmcts.cp.entity.FailureKind.NOT_DELIVERED);
 
         final EnforcementResultNotificationEntity entity = saved();
         assertThat(entity.getStatus()).isEqualTo(ResultNotificationStatus.EMAIL_FAILED);
-        assertThat(entity.getLastError()).isEqualTo("GATEWAY_REJECTED");
+        assertThat(entity.getLastError()).isEqualTo("GovUkNotifyUnavailableException");
+        assertThat(entity.getFailureKind()).isEqualTo(uk.gov.hmcts.cp.entity.FailureKind.NOT_DELIVERED);
     }
 
     // FR-018: purged_at is only ever set explicitly, after notification-sent confirms delivery
@@ -206,7 +268,7 @@ class ResultNotificationStoreTest {
     void null_error_should_be_kept_as_null() {
         givenStoredEntity();
 
-        store.markDocFailed(ID, null);
+        store.markDocFailed(ID, null, uk.gov.hmcts.cp.entity.FailureKind.NOT_DELIVERED);
 
         assertThat(saved().getLastError()).isNull();
     }
@@ -216,7 +278,7 @@ class ResultNotificationStoreTest {
         givenStoredEntity();
         final String tooLong = "x".repeat(300);
 
-        store.markDocFailed(ID, tooLong);
+        store.markDocFailed(ID, tooLong, uk.gov.hmcts.cp.entity.FailureKind.NOT_DELIVERED);
 
         assertThat(saved().getLastError()).hasSize(255);
     }
@@ -282,8 +344,10 @@ class ResultNotificationStoreTest {
         assertThat(saved().getCaseMaterialStatus()).isEqualTo(CaseMaterialStatus.ATTACH_FAILED);
     }
 
-    private void givenStoredEntity() {
-        when(repository.findById(ID)).thenReturn(Optional.of(entity()));
+    private EnforcementResultNotificationEntity givenStoredEntity() {
+        final EnforcementResultNotificationEntity entity = entity();
+        when(repository.findById(ID)).thenReturn(Optional.of(entity));
+        return entity;
     }
 
     private EnforcementResultNotificationEntity saved() {

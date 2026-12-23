@@ -64,8 +64,9 @@ Feature 003 (**CIMD-4530**, triggering NOWS generation for enforcement hearings;
     enforcement area) to `public.event`; hearing-nows completes the held NOWS by request id. The division code is found
     when GOB's data is ready (stage 1): reference data's enforcement area by the defendant's postcode, else by the hearing
     court's LJA (CIMD-4640); reference data unavailable retries stage 1 without contacting GOB again.
-12. **Retries**: each stage is retried (`NOTIFICATION_RETRY_DURATIONS`), then stored as `STORED_FAILURE` for a
-    replay (`NOTIFICATION_REPLAY_SCHEDULE`; the replay sweep is still to come, CIMD-4530 iteration 3).
+12. **Retries**: each stage is retried (`NOTIFICATION_RETRY_DURATIONS`), then stored as `STORED_FAILURE` with its
+    `failed_stage`, `failure_kind` and `last_error`. There is no automatic replay (removed in feature 008, which parks
+    such jobs for support to restart).
 
 Still to come: full defendant/result detail and the other payload blocks (CIMD-4247…4256; spec US5/US6),
 and the Enforcement/Confiscation team emails (notification story).
@@ -86,9 +87,10 @@ Contract consumed: [`api-cp-crime-results-enforcementgateway`](https://github.co
 | `REFERENCEDATA_URL` | `http://localhost:8081` | referencedata context base URL (host only; the client appends `/referencedata-query-api/...`), used for the shortCode lookup |
 | `REFERENCEDATA_CJSCPPUID` | none (**required**) | CJSCPPUID system user for reference data. Startup fails when it is missing, not a UUID, or all zeros |
 | `ENFORCEMENT_GATEWAY_URL` | `http://localhost:8082` | `service-cp-crime-results-enforcementgateway` base |
+| `ENFORCEMENT_ENABLED` | `false` | Umbrella enforcement feature flag (feature 008, FR-028): all CCT-1222 enforcement logic. While off, no enforcement JMS listener or Notify reply processor starts, `POST /enforcement-notifications` answers `503 ENFORCEMENT_DISABLED`, and no job is picked up. `"true"` in STE only until go-live; the startup line says `enforcement=on\|off` |
 | `ENFORCEMENT_AUTHORITY_CODE` | `GAPGD00` | OU code that identifies an Enforcement case |
 | `NOTIFICATION_ALLOWED_SYSTEM_USERS` | empty (endpoint closed) | comma-separated CJSCPPUID system users allowed to call `POST /enforcement-notifications`: the Function App's existing `CJSCPPUID` system user |
-| `NOTIFICATION_RETRY_DURATIONS` / `NOTIFICATION_REPLAY_SCHEDULE` | `10s,60s,300s` / `15m,1h,4h,12h,24h` | back-offs of a notification stage, then the replay schedule of a stored failure |
+| `NOTIFICATION_RETRY_DURATIONS` | `10s,60s,300s` | back-offs of a notification stage; after the last one the failure is stored. (`NOTIFICATION_REPLAY_SCHEDULE` was removed in feature 008: nothing ever replayed.) |
 | `RESULTS_URL` / `RESULTS_CJSCPPUID` | `http://localhost:8080` / none (**required**, checked at startup) | CP host serving the Results internal hearing-details query, and its System Users CJSCPPUID (**to be confirmed**) |
 | `CP_RESULTSCACHE_ENABLED` / `CP_RESULTSCACHE_HOST` / `CP_RESULTSCACHE_PORT` / `CP_RESULTSCACHE_SSL` | `false` / `localhost` / `6379` / `false` | Results Redis cache (`cp.results-cache.*`, bound by name; deployed: the Results context's `REDIS-<ENV>-CCM-0x.uksouth.redis.azure.net`, port `10000`, SSL `true`). Off: no Redis client, Results query only |
 | `CP_RESULTSCACHE_USERNAME` / `AZURE_CLIENT_ID` | empty / empty | Entra ID login for the cache: the managed identity's object id, and its client id (empty uses the default credential chain). No access key |
@@ -98,6 +100,9 @@ Contract consumed: [`api-cp-crime-results-enforcementgateway`](https://github.co
 | `NEXT_HEARING_RESULT_CODES` | `AEC,BWTD,SUMM,CWN` | enforcement results sent with their next hearing on the share that orders them, not held back as adjournments (CIMD-4668) |
 | `SPRING_PROFILES_ACTIVE` | none | `docker` adds the diagnostic `public.event` logger (`PublicEventLoggingListener`); publishing the GOB data event does not depend on it |
 | `STALE_SENDING_THRESHOLD` / `STALE_SENDING_SWEEP_INTERVAL` | `PT5M` / `PT1M` | when an interrupted submission is marked failed |
+| `RESULT_NOTIFICATION_DOC_WAIT_LIMIT` / `RESULT_NOTIFICATION_EMAIL_WAIT_LIMIT` / `RESULT_NOTIFICATION_WAIT_SWEEP_INTERVAL` | `PT30M` / `PT30M` / `PT1M` | feature 008: a team email waiting longer than this for the document service or GOV.UK Notify is parked (`DOC_TIMEOUT` / `EMAIL_OUTCOME_UNKNOWN`) |
+| `HEARING_CONFIRMED_RETRY_DURATIONS` / `HEARING_CONFIRMED_STALE_SENDING_THRESHOLD` / `HEARING_CONFIRMED_STALE_SENDING_SWEEP_INTERVAL` | `5s,10s,20s` / `PT5M` / `PT1M` | feature 008: a hearing confirmation not delivered (or whose Progression / courtroom lookup failed) is retried, then parked; one left sending is parked as outcome unknown |
+| `NOWS_DATA_FAILED_EVENT_ENABLED` | `false` | feature 008: when a share is parked, tell hearing-nows its held NOWs will get no GOB data (`public.enforcementworkflow.enforcement-nows-data-failed`). Turn on only after hearing-nows subscribes |
 
 > ⚠️ TEMP DIAGNOSTICS (CIMD-4530, until T090): logger `uk.gov.hmcts.cp.TempDiagnostics` writes full payloads, including
 > personal and GOB data. Test environments with synthetic data only; never preprod/prod. To silence it, set
@@ -123,10 +128,10 @@ gateway's `POST /confirmedHearing`, which forwards it unchanged to APIM/Libra. T
 logged, and every message is acknowledged.
 
 - **Runs** under the `docker` profile with the workflow's JMS listeners (`ARTEMIS_LISTENER_ENABLED`, default `true`),
-  as it did in the gateway. When it runs, `PROGRESSION_URL` / `PROGRESSION_CJSCPPUID` (**required**), the broker URL and
-  the topic are checked at startup; the startup line says `hearingConfirmedIntake=running|stopped`. An umbrella enforcement
-  feature flag that keeps all CCT-1222 enforcement logic off until go-live is planned with feature 008 (exception
-  handling).
+  as it did in the gateway, and only while the umbrella enforcement feature flag is on (`ENFORCEMENT_ENABLED`, feature
+  008). When it runs, `PROGRESSION_URL` / `PROGRESSION_CJSCPPUID` (**required**), the broker URL and the topic are
+  checked at startup (`docker-compose.yml` sets synthetic local values); the startup line says
+  `hearingConfirmedIntake=running|stopped`.
 - **Own subscription**: the intake's durable subscription on `public.event` is
   `service-cp-crime-results-enforcementworkflow.hearing-confirmed` (client id and subscription name, set in `cp.hearing-confirmed.*`),
   selector `CPPNAME IN ('public.listing.hearing-confirmed','public.listing.hearing-updated')`. Its client id differs
@@ -153,9 +158,14 @@ docker compose --profile stubs up -d wiremock      # optional: stubs reference d
 ./gradlew build                                    # unit + integration tests (need Postgres on 5432)
 REFERENCEDATA_URL=http://localhost:8089 ENFORCEMENT_GATEWAY_URL=http://localhost:8089 RESULTS_URL=http://localhost:8089 \
 RESULTS_CJSCPPUID=5f1a6c2e-0000-4000-8000-00000000fa11 REFERENCEDATA_CJSCPPUID=5f1a6c2e-0000-4000-8000-00000000fa12 \
-CP_MESSAGING_SYSTEM_USER=5f1a6c2e-0000-4000-8000-00000000fa13 CP_MESSAGING_PUBLIC_EVENT_TOPIC=jms.topic.public.event NOTIFICATION_ALLOWED_SYSTEM_USERS=5f1a6c2e-0000-4000-8000-00000000fa01 \
+PROGRESSION_URL=http://localhost:8090 PROGRESSION_CJSCPPUID=5f1a6c2e-0000-4000-8000-00000000fa13 \
+CP_MESSAGING_PUBLIC_EVENT_TOPIC=jms.topic.public.event NOTIFICATION_ALLOWED_SYSTEM_USERS=5f1a6c2e-0000-4000-8000-00000000fa01 \
 SPRING_PROFILES_ACTIVE=docker ./gradlew bootRun
 ```
+
+The `docker` profile starts the hearing confirmed intake, so `PROGRESSION_CJSCPPUID` is required with it (startup fails
+without it). `docker compose up` sets the same synthetic local values for the app container, including the Progression
+system user; the CI DAST job starts the app that way.
 
 ## Support runbook
 
@@ -177,9 +187,29 @@ Feature 003: each notification ends in one row of `enforcement_notification` wit
 `PUBLISHED` (GOB data event sent to hearing-nows), `SKIPPED_NOT_ENFORCEMENT`, `SKIPPED_NO_RESULT_CODE` (no result
 with a code, or only codes over 10 characters; nothing sent), `NO_GOB_DATA` (nothing new, or an amend & reshare, and no
 earlier GOB data; NOWS stay held without a time limit), `GOB_FAILED` (see the submission row), `PUBLISH_REJECTED` (`last_error`, e.g.
-`NO_ACCOUNT_NUMBER`), or `STORED_FAILURE` (`failed_stage`, `last_error`, `next_replay_at`). The share's enforcement
+`NO_ACCOUNT_NUMBER`), or `STORED_FAILURE` (`failed_stage`, `failure_kind`, `last_error`). The share's enforcement
 NOWS stay held in hearing-nows until a GOB data event reaches them. Feature 002's `nows_handover_*` columns on
 `hearing_result_submission` were dropped by `V1.014`. Rows are per share (`correlation_id` = the notification id).
+
+### Parked jobs (feature 008, CIMD-4531)
+
+Since feature 008 a failure that retries cannot fix ends **parked**, never lost and never only logged: the row shows the
+failed state with a `failure_kind` (`NOT_DELIVERED`, `REJECTED`, `OUTCOME_UNKNOWN`) and a code in `last_error`, and its
+job stays in `jobs` with a start time of 2050-01-01 until support restarts it. Every park writes one `ERROR` line
+`PARKED flow=… stage=… id=… kind=… code=…` (ids and codes only). Where to look:
+
+| Flow | Parked row |
+|---|---|
+| Hearing resulted (Task 1, Task 2) | `enforcement_notification` `STORED_FAILURE` (`failed_stage` `PROCESS` / `PUBLISH`); its submission `FAILED` or `NOT_DELIVERED` in `hearing_result_submission` |
+| Hearing confirmed | `hearing_confirmation` `PARKED` |
+| Team email (feature 005) | `enforcement_result_notification` `DOC_FAILED`, `EMAIL_FAILED` or `INBOX_NOT_FOUND` (`RESOLVE_FAILED`: job only) |
+| Held-NOWs failure event | job `PUBLISH_NOWS_DATA_FAILED` only |
+
+Decide by `failure_kind` and restart with one SQL statement: the runbook is
+[quickstart §6](specs/008-cimd-4531-exception-handling/quickstart.md) and the restart contract
+[contracts/parked-job.md](specs/008-cimd-4531-exception-handling/contracts/parked-job.md). `OUTCOME_UNKNOWN` means GOB
+(or Libra, or Notify) may have it: check there before restarting. A share whose Function App run ended Failed is
+restarted in the Function App (quickstart §6).
 
 ### Payment terms (CIMD-4251, `specs/004-cimd-4251-payment-terms`)
 
@@ -217,7 +247,7 @@ where status = 'FAILED' and (error_detail like 'INTERRUPTED%' or error_detail li
 order by updated_at desc;
 
 -- Feature 003: notifications not published (NOWS still held in hearing-nows), newest first
-select id, hearing_id, hearing_date, status, failed_stage, last_error, next_replay_at, submission_id, updated_at
+select id, hearing_id, hearing_date, status, failed_stage, failure_kind, last_error, submission_id, updated_at
 from enforcement_notification
 where status <> 'PUBLISHED'
 order by updated_at desc;
