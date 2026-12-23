@@ -22,6 +22,7 @@ import uk.gov.hmcts.cp.diagnostics.TempPayloadLog;
 import java.net.ConnectException;
 import java.net.UnknownHostException;
 import java.net.http.HttpConnectTimeoutException;
+import javax.net.ssl.SSLHandshakeException;
 
 /**
  * Calls the enforcement gateway's {@code POST /hearingResulted} (contracts/gateway-post-hearing-resulted.md).
@@ -111,8 +112,7 @@ public class EnforcementGatewayClient {
                     request.getCaseUrn(), e.getStatusCode().value(), e.getStatusText(), url, TempDiagnostics.contentType(e),
                     summary, errorDescriptions(e.getResponseBodyAsString()), TempDiagnostics.withoutResponseBody(e));
         } catch (ResourceAccessException e) {
-            final boolean notSent = hasCause(e, ConnectException.class) || hasCause(e, HttpConnectTimeoutException.class)
-                    || hasCause(e, UnknownHostException.class);
+            final boolean notSent = notSent(e);
             // TEMP DIAGNOSTICS: url, message, root cause and stack trace added
             final Throwable rootCause = TempDiagnostics.rootCause(e);
             log.warn("Enforcement gateway gave no response for caseUrn {}: {} ({}) - {} (url={}, rootCause={}: {})",
@@ -203,8 +203,7 @@ public class EnforcementGatewayClient {
             log.error("Enforcement gateway confirmedHearing failed for caseUrn {} with HTTP {}", confirmedHearing.getCaseUrn(), status);
             result = new GatewayResult.Failure(status, "HTTP " + status, kindOf(status, e.getResponseBodyAsString()));
         } catch (final ResourceAccessException e) {
-            final boolean notSent = hasCause(e, ConnectException.class) || hasCause(e, HttpConnectTimeoutException.class)
-                    || hasCause(e, UnknownHostException.class);
+            final boolean notSent = notSent(e);
             log.error("Enforcement gateway confirmedHearing gave no response for caseUrn {}: {} ({})", confirmedHearing.getCaseUrn(),
                     e.getClass().getSimpleName(), notSent ? "not sent" : "outcome unknown");
             result = new GatewayResult.Failure(null, notSent ? NOT_SENT_UNREACHABLE : OUTCOME_UNKNOWN_TIMEOUT,
@@ -260,6 +259,17 @@ public class EnforcementGatewayClient {
             text = "non-JSON error body";
         }
         return text;
+    }
+
+    /**
+     * True when the request certainly never left this service: no connection (refused, connect timeout, unknown host) or
+     * a TLS handshake that failed (Tech Lead review, 2026-12-23; as the gateway's own {@code LibraCallException}). The
+     * handshake ends before any request byte is sent; any other TLS failure can happen after sending and stays outcome
+     * unknown.
+     */
+    private static boolean notSent(final Throwable error) {
+        return hasCause(error, ConnectException.class) || hasCause(error, HttpConnectTimeoutException.class)
+                || hasCause(error, UnknownHostException.class) || hasCause(error, SSLHandshakeException.class);
     }
 
     private static boolean hasCause(final Throwable error, final Class<? extends Throwable> type) {

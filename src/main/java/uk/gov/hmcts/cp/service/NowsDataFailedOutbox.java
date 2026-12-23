@@ -49,13 +49,23 @@ public class NowsDataFailedOutbox {
         if (properties.isNowsDataFailedEventEnabled()) {
             executionService.executeWith(executionInfo()
                     .withJobData(Json.createObjectBuilder().add(NOTIFICATION_ID, notificationId.toString())
-                            .add(REASON_CODE, parkedStage == FailedStage.PUBLISH ? PUBLISH_PARKED : PROCESS_PARKED)
-                            .add(FAILURE_KIND, (kind == null ? FailureKind.OUTCOME_UNKNOWN : kind).name()).build())
+                            .add(REASON_CODE, reasonCodeFor(parkedStage))
+                            .add(FAILURE_KIND, kindFor(kind).name()).build())
                     .withAssignedTaskName(PUBLISH_NOWS_DATA_FAILED)
                     .withAssignedTaskStartTime(ZonedDateTime.now(clock))
                     .withExecutionStatus(STARTED)
                     .build());
         }
+    }
+
+    /** The event's reason code for a parked stage. */
+    public static String reasonCodeFor(final FailedStage parkedStage) {
+        return parkedStage == FailedStage.PUBLISH ? PUBLISH_PARKED : PROCESS_PARKED;
+    }
+
+    /** The event's failure kind for a park's kind: outcome unknown when the park has none. */
+    public static FailureKind kindFor(final FailureKind kind) {
+        return kind == null ? FailureKind.OUTCOME_UNKNOWN : kind;
     }
 
     public static UUID notificationIdOf(final JsonObject jobData) {
@@ -64,6 +74,11 @@ public class NowsDataFailedOutbox {
 
     public static String reasonCodeOf(final JsonObject jobData) {
         return jobData.getString(REASON_CODE);
+    }
+
+    /** Whether the job data holds the park's failure kind (jobs queued before the kind was kept do not). */
+    public static boolean keepsFailureKind(final JsonObject jobData) {
+        return jobData.containsKey(FAILURE_KIND);
     }
 
     /** The park's failure kind; a job queued before the kind was kept defaults to outcome unknown. */

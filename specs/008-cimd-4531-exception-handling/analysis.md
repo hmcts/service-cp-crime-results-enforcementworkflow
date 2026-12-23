@@ -355,7 +355,7 @@ no attempt used), and the next run that finds the row SENDING at that version re
 (retried, parked on the last attempt). An answer for another version is ignored (a newer event and send since). The
 request is now built before SENDING, so nothing between the SENDING write and the call can throw. Limit: if the
 database is down long enough that the job data cannot be saved either, the next run finds SENDING without an answer and
-parks it as outcome unknown, as before: never a resend. Tests: seven unit tests in `ConfirmHearingTaskTest`;
+parks it as outcome unknown, as before: never a resend. Tests: nine unit tests in `ConfirmHearingTaskTest`;
 `HearingConfirmedIntegrationTest.anAcceptedConfirmationWhoseSentWriteFailsShouldEndSentNotParked` (a database trigger
 refuses the first SENT write; the row ends SENT, one call, no PARKED line).
 
@@ -371,3 +371,20 @@ spelling; absent means off). The gateway reads the flag only through its own `En
 write after GOB accepted (`recordSucceeded`) leaves the submission SENDING; the next attempt marks it failed (outcome
 unknown, R19, since feature 003) and parks the notification. Never a resend, but the GOB data is not handed over until
 support acts. Fixing it needs GOB's reply kept for the next run, a larger change.
+
+### Tech Lead follow-up (2026-12-23): the two lower-severity items, fixed
+
+**3. A failed TLS handshake read as outcome unknown (`EnforcementGatewayClient`).** The "not sent" check of both calls
+(`/hearingResulted`, `/confirmedHearing`) listed connection refused, connect timeout and unknown host, but not a failed
+TLS handshake, which also ends before any request byte is sent; such a call was parked as outcome unknown instead of
+retried. Now one `notSent` helper for both calls includes `SSLHandshakeException`, as the gateway's own
+`LibraCallException` already does. Any other TLS failure (`SSLException`) can come after sending and stays outcome
+unknown. Tests: three in `EnforcementGatewayClientTest`.
+
+**4. A stale reason in the held-NOWs failure event (`PublishNowsDataFailedTask`).** The job published while the share
+was `STORED_FAILURE`, whichever park that was. A share parked, restarted and parked again at another stage or with
+another kind before the first job ran was reported twice, the first time with the stale reason code and kind. Now a job
+publishes only while the share's current park matches its own (stage and kind; a job queued before the kind was kept
+matches on its stage only); otherwise the later park's own job reports the current reason. Tests: four in
+`PublishNowsDataFailedTaskTest`; one existing test's fixture (a share parked at another stage and kind than its job)
+made consistent.

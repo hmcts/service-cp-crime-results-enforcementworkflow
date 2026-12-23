@@ -309,6 +309,37 @@ class EnforcementGatewayClientTest {
         assertThat(client.confirmHearing(confirmation())).isEqualTo(new GatewayResult.Failure(status, "HTTP " + status, kind));
     }
 
+    // Tech Lead review (2026-12-23): a failed TLS handshake ends before any request byte is sent, as in the gateway's
+    // LibraCallException; any other TLS failure can come after sending and stays outcome unknown
+    @Test
+    void a_failed_tls_handshake_should_be_not_delivered() {
+        server.expect(requestTo(BASE_URL + "/hearingResulted"))
+                .andRespond(withException(new java.io.IOException(new javax.net.ssl.SSLHandshakeException("handshake failed"))));
+
+        assertThat(client.submit(minimumRequest()))
+                .isEqualTo(new GatewayResult.Failure(null, EnforcementGatewayClient.NOT_SENT_UNREACHABLE, FailureKind.NOT_DELIVERED));
+    }
+
+    @Test
+    void confirm_hearing_should_be_not_delivered_when_the_tls_handshake_fails() {
+        server.expect(requestTo(CONFIRMED_URL)).andRespond(withException(new javax.net.ssl.SSLHandshakeException("handshake failed")));
+
+        assertThat(client.confirmHearing(confirmation()))
+                .isEqualTo(new GatewayResult.Failure(null, EnforcementGatewayClient.NOT_SENT_UNREACHABLE, FailureKind.NOT_DELIVERED));
+    }
+
+    @Test
+    void any_other_tls_failure_should_be_outcome_unknown() {
+        server.expect(requestTo(BASE_URL + "/hearingResulted"))
+                .andRespond(withException(new javax.net.ssl.SSLException("connection closed while reading")));
+        server.expect(requestTo(CONFIRMED_URL)).andRespond(withException(new javax.net.ssl.SSLException("connection closed while reading")));
+
+        assertThat(client.submit(minimumRequest())).isEqualTo(new GatewayResult.Failure(null,
+                EnforcementGatewayClient.OUTCOME_UNKNOWN_TIMEOUT, FailureKind.OUTCOME_UNKNOWN));
+        assertThat(client.confirmHearing(confirmation())).isEqualTo(new GatewayResult.Failure(null,
+                EnforcementGatewayClient.OUTCOME_UNKNOWN_TIMEOUT, FailureKind.OUTCOME_UNKNOWN));
+    }
+
     // a timeout after sending: Libra may have it
     @Test
     void confirm_hearing_should_be_outcome_unknown_on_a_read_timeout() {

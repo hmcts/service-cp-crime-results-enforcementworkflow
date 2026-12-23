@@ -510,6 +510,19 @@ class ConfirmHearingTaskTest {
         assertKeptAnswer(task.execute(info(4)), VERSION + 1, "GATEWAY_NOT_DELIVERED_HTTP_503");
     }
 
+    // a newer event changed the row while the call was not delivered: runs again now with the newer data
+    @Test
+    void a_version_clash_after_a_not_delivered_answer_should_run_again_now() {
+        givenRow(null, WINTER_SITTING_DAY);
+        givenEnforcementCase("12GD3456789");
+        givenSending();
+        when(gateway.confirmHearing(any())).thenReturn(new GatewayResult.Failure(503, "HTTP 503", FailureKind.NOT_DELIVERED));
+        when(store.markStatus(ID, VERSION + 1, HearingConfirmationStatus.RECEIVED, FailureKind.NOT_DELIVERED,
+                "GATEWAY_NOT_DELIVERED_HTTP_503")).thenReturn(false);
+
+        assertRunsAgainNow(task.execute(info(4)));
+    }
+
     @Test
     void a_row_found_sending_with_a_kept_not_delivered_answer_should_be_retried_without_a_call() {
         givenRow(null, WINTER_SITTING_DAY).setStatus(HearingConfirmationStatus.SENDING);

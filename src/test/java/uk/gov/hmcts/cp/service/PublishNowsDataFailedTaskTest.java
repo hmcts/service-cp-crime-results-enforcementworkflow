@@ -71,7 +71,8 @@ class PublishNowsDataFailedTaskTest {
     // as for the GOB data event: the defendant's NOW requests only, once the share's defendant is known
     @Test
     void the_event_should_list_only_the_defendants_requests_when_known() {
-        givenShare(DEFENDANT, FailureKind.NOT_DELIVERED);
+        givenShare(DEFENDANT, FailureKind.REJECTED);
+        when(store.find(ID)).thenReturn(Optional.of(parkedAt(DEFENDANT, uk.gov.hmcts.cp.entity.FailedStage.PUBLISH, FailureKind.REJECTED)));
 
         task.execute(info("PUBLISH_PARKED", 4));
 
@@ -88,7 +89,7 @@ class PublishNowsDataFailedTaskTest {
         assertThat(task.execute(info("PROCESS_PARKED", 4)).getExecutionStatus()).isEqualTo(ExecutionStatus.COMPLETED);
 
         verify(publisher, never()).publishNowsDataFailed(any());
-        assertThat(output.getAll()).contains("nothing to tell hearing-nows (PROCESS_PARKED)");
+        assertThat(output.getAll()).contains("nothing to tell hearing-nows (PROCESS_PARKED, REJECTED)");
     }
 
     // feature 008 review: restarted (and perhaps published) before this job ran: telling hearing-nows now would fail NOWs
@@ -140,6 +141,61 @@ class PublishNowsDataFailedTaskTest {
                 .build(), 4));
 
         assertThat(published().path("failureKind").asString()).isEqualTo("OUTCOME_UNKNOWN");
+    }
+
+    // Tech Lead review (2026-12-23): parked, restarted and parked again differently before this job ran. This job's
+    // reason is stale; the later park's own job tells hearing-nows the current one
+    @Test
+    void a_share_parked_again_at_another_stage_should_publish_nothing(final CapturedOutput output) {
+        givenShare(null, FailureKind.REJECTED);
+        when(store.find(ID)).thenReturn(Optional.of(parkedAt(null, uk.gov.hmcts.cp.entity.FailedStage.PUBLISH, FailureKind.REJECTED)));
+
+        assertThat(task.execute(info("PROCESS_PARKED", 4)).getExecutionStatus()).isEqualTo(ExecutionStatus.COMPLETED);
+
+        verify(publisher, never()).publishNowsDataFailed(any());
+        assertThat(output.getAll()).contains("no longer parked by this park");
+    }
+
+    @Test
+    void a_share_parked_again_with_another_kind_should_publish_nothing() {
+        givenShare(null, FailureKind.NOT_DELIVERED);
+
+        assertThat(task.execute(info("PROCESS_PARKED", 4)).getExecutionStatus()).isEqualTo(ExecutionStatus.COMPLETED);
+
+        verify(publisher, never()).publishNowsDataFailed(any());
+    }
+
+    // the later park's job: matches the share's current park and publishes it
+    @Test
+    void the_job_of_the_current_park_should_publish_it() {
+        givenShare(null, FailureKind.NOT_DELIVERED);
+        when(store.find(ID)).thenReturn(Optional.of(parkedAt(null, uk.gov.hmcts.cp.entity.FailedStage.PUBLISH, FailureKind.NOT_DELIVERED)));
+
+        task.execute(info(jakarta.json.Json.createObjectBuilder().add("notificationId", ID.toString()).add("reasonCode", "PUBLISH_PARKED")
+                .add("failureKind", "NOT_DELIVERED").build(), 4));
+
+        final ObjectNode event = published();
+        assertThat(event.path("reasonCode").asString()).isEqualTo("PUBLISH_PARKED");
+        assertThat(event.path("failureKind").asString()).isEqualTo("NOT_DELIVERED");
+    }
+
+    // a job queued before the kind was kept is matched on its stage only
+    @Test
+    void a_job_without_a_kind_should_not_publish_for_another_stage() {
+        givenShare(null, FailureKind.REJECTED);
+        when(store.find(ID)).thenReturn(Optional.of(parkedAt(null, uk.gov.hmcts.cp.entity.FailedStage.PUBLISH, FailureKind.REJECTED)));
+
+        task.execute(info(jakarta.json.Json.createObjectBuilder().add("notificationId", ID.toString()).add("reasonCode", "PROCESS_PARKED")
+                .build(), 4));
+
+        verify(publisher, never()).publishNowsDataFailed(any());
+    }
+
+    private static EnforcementNotificationEntity parkedAt(final UUID masterDefendantId, final uk.gov.hmcts.cp.entity.FailedStage stage,
+                                                          final FailureKind kind) {
+        final EnforcementNotificationEntity notification = notification(masterDefendantId, kind);
+        notification.setFailedStage(stage);
+        return notification;
     }
 
     private void givenShare(final UUID masterDefendantId, final FailureKind kind) {

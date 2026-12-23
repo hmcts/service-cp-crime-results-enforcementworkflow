@@ -63,11 +63,13 @@ public class PublishNowsDataFailedTask implements ExecutableTask {
         final UUID id = NowsDataFailedOutbox.notificationIdOf(executionInfo.getJobData());
         final String reasonCode = NowsDataFailedOutbox.reasonCodeOf(executionInfo.getJobData());
         final FailureKind kind = NowsDataFailedOutbox.failureKindOf(executionInfo.getJobData());
+        final boolean kindKept = NowsDataFailedOutbox.keepsFailureKind(executionInfo.getJobData());
         ExecutionInfo next = NotificationRetries.completed(executionInfo);
         try {
-            final Optional<ObjectNode> payload = payload(id, reasonCode, kind);
+            final Optional<ObjectNode> payload = payload(id, reasonCode, kind, kindKept);
             if (payload.isEmpty()) {
-                log.warn("Notification {}: nothing to tell hearing-nows ({}): no longer parked, or no NOW request", id, reasonCode);
+                log.warn("Notification {}: nothing to tell hearing-nows ({}, {}): no longer parked by this park, or no NOW request",
+                        id, reasonCode, kind);
             } else {
                 final UUID messageId = publisher.publishNowsDataFailed(payload.get());
                 log.info("Notification {}: held NOWs told GOB data will not come ({}, message {})", id, reasonCode, messageId);
@@ -85,11 +87,16 @@ public class PublishNowsDataFailedTask implements ExecutableTask {
     /**
      * Empty when the share is no longer parked (restarted, and perhaps published, before this job ran: telling
      * hearing-nows now would fail NOWs that will get their data; feature 008 review), or when it or its NOW requests are
-     * gone: there is nothing to tell hearing-nows.
+     * gone: there is nothing to tell hearing-nows. Also empty when the share is parked again, differently, since this
+     * job was queued (restarted and parked at another stage or with another kind before this job ran; Tech Lead review,
+     * 2026-12-23): this job's reason would be stale, and the later park's own job tells hearing-nows the current one.
+     * A job queued before the kind was kept is matched on its stage only.
      */
-    private Optional<ObjectNode> payload(final UUID id, final String reasonCode, final FailureKind kind) {
+    private Optional<ObjectNode> payload(final UUID id, final String reasonCode, final FailureKind kind, final boolean kindKept) {
         final Optional<EnforcementNotificationEntity> notification = store.find(id)
-                .filter(n -> n.getStatus() == NotificationStatus.STORED_FAILURE);
+                .filter(n -> n.getStatus() == NotificationStatus.STORED_FAILURE)
+                .filter(n -> NowsDataFailedOutbox.reasonCodeFor(n.getFailedStage()).equals(reasonCode)
+                        && (!kindKept || NowsDataFailedOutbox.kindFor(n.getFailureKind()) == kind));
         final List<EnforcementNotificationNowEntity> nows = notification.map(this::nowsOf).orElse(List.of());
         final Optional<ObjectNode> payload;
         if (nows.isEmpty()) {
