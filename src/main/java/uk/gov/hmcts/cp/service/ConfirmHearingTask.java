@@ -1,5 +1,8 @@
 package uk.gov.hmcts.cp.service;
 
+import jakarta.json.Json;
+import jakarta.json.JsonNumber;
+import jakarta.json.JsonObject;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
@@ -26,6 +29,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Supplier;
 
 import static uk.gov.hmcts.cp.service.HearingConfirmationTasks.CONFIRM_HEARING;
 import static uk.gov.hmcts.cp.taskmanager.domain.ExecutionInfo.executionInfo;
@@ -47,7 +51,10 @@ import static uk.gov.hmcts.cp.taskmanager.domain.ExecutionStatus.INPROGRESS;
  *       task runs again at once with the newer data instead.</li>
  * </ul>
  * A run that finds the row SENDING was interrupted mid-call (the pod stopped): it is parked as outcome unknown,
- * {@code INTERRUPTED}, never resent automatically (O-1).
+ * {@code INTERRUPTED}, never resent automatically (O-1). Exception (Tech Lead review, 2026-12-23): when the gateway
+ * answered but the row could not be updated (a database blip), the answer is kept in the job data with the row's
+ * version, and the next run records that answer instead: an accepted confirmation ends SENT, never parked as outcome
+ * unknown, and a "not delivered" one is retried, never parked as if it might have arrived.
  */
 @Slf4j
 @Component
@@ -58,6 +65,11 @@ public class ConfirmHearingTask implements ExecutableTask {
     public static final String CASE_URN_MISSING = "CASE_URN_MISSING";
     /** The code of a run that found its row SENDING: interrupted mid-call. */
     public static final String INTERRUPTED = "INTERRUPTED";
+
+    /** Job data: the SENDING version the gateway's answer belongs to, and that answer ({@link #SENT_ANSWER} or a code). */
+    /* default */ static final String ANSWERED_AT_VERSION = "gatewayAnsweredAtVersion";
+    /* default */ static final String ANSWER = "gatewayAnswer";
+    /* default */ static final String SENT_ANSWER = "SENT";
 
     private static final DateTimeFormatter TIME_OF_HEARING_FORMAT = DateTimeFormatter.ofPattern("HH:mm");
     /** sittingDay arrives as literal UTC on the wire - must convert to real UK court local time. */
@@ -114,7 +126,9 @@ public class ConfirmHearingTask implements ExecutableTask {
                     log.info("Hearing confirmation {} already {}: nothing to confirm", id, row.get().getStatus());
                     yield completed(executionInfo);
                 }
-                case SENDING -> park(executionInfo, row.get(), row.get().getVersion(), FailureKind.OUTCOME_UNKNOWN, INTERRUPTED);
+                case SENDING -> answerKeptFor(executionInfo, row.get())
+                        .map(answer -> recordKeptAnswer(executionInfo, row.get(), answer))
+                        .orElseGet(() -> park(executionInfo, row.get(), row.get().getVersion(), FailureKind.OUTCOME_UNKNOWN, INTERRUPTED));
                 case RECEIVED, PARKED -> confirm(executionInfo, row.get());
             };
         }
@@ -147,22 +161,98 @@ public class ConfirmHearingTask implements ExecutableTask {
     private ExecutionInfo send(final ExecutionInfo executionInfo, final HearingConfirmationEntity row, final long version,
                                final String caseUrn, final String courtHearingLocation) {
         final ExecutionInfo next;
+        // built before SENDING, so nothing between the SENDING write and the call can throw (confirm's catch only knows
+        // the version read before SENDING)
+        final ConfirmedHearing request = toConfirmedHearing(row, caseUrn, courtHearingLocation);
         if (store.markSending(row.getId(), version, caseUrn, courtHearingLocation)) {
             final long sending = version + 1;
-            final GatewayResult result = gatewayClient.confirmHearing(toConfirmedHearing(row, caseUrn, courtHearingLocation));
+            final GatewayResult result = gatewayClient.confirmHearing(request);
             if (result instanceof GatewayResult.Failure failure) {
                 final String code = "GATEWAY_" + failure.kind() + (failure.httpStatus() == null ? "" : "_HTTP_" + failure.httpStatus());
                 next = failure.kind() == FailureKind.NOT_DELIVERED
-                        ? retryOrPark(executionInfo, row, sending, failure.kind(), code)
+                        ? retryOrParkAnswered(executionInfo, row, sending, code)
                         : park(executionInfo, row, sending, failure.kind(), code);
             } else {
-                next = store.markStatus(row.getId(), sending, HearingConfirmationStatus.SENT, null, null)
-                        ? completed(executionInfo) : runAgainNow(executionInfo, row);
+                next = recordSent(executionInfo, row, sending);
             }
         } else {
             next = runAgainNow(executionInfo, row);
         }
         return next;
+    }
+
+    /** The gateway accepted it: SENT. When that write fails, the answer is kept in the job data for the next run. */
+    private ExecutionInfo recordSent(final ExecutionInfo executionInfo, final HearingConfirmationEntity row, final long sending) {
+        return writeOrKeepAnswer(executionInfo, row, sending, SENT_ANSWER,
+                () -> store.markStatus(row.getId(), sending, HearingConfirmationStatus.SENT, null, null)
+                        ? completed(executionInfo) : runAgainNow(executionInfo, row));
+    }
+
+    /**
+     * Not delivered after SENDING: as {@link #retryOrPark}, except that a failed write keeps the answer in the job data,
+     * so the next run retries it instead of reading the SENDING row as interrupted (outcome unknown).
+     */
+    private ExecutionInfo retryOrParkAnswered(final ExecutionInfo executionInfo, final HearingConfirmationEntity row,
+                                              final long sending, final String code) {
+        final Integer remaining = executionInfo.getRetryAttemptsRemaining();
+        final ExecutionInfo next;
+        if (remaining != null && remaining > 1) {
+            next = writeOrKeepAnswer(executionInfo, row, sending, code,
+                    () -> store.markStatus(row.getId(), sending, HearingConfirmationStatus.RECEIVED, FailureKind.NOT_DELIVERED, code)
+                            ? executionInfo().from(executionInfo).withExecutionStatus(INPROGRESS).withShouldRetry(true).build()
+                            : runAgainNow(executionInfo, row));
+        } else {
+            next = park(executionInfo, row, sending, FailureKind.NOT_DELIVERED, code);
+        }
+        return next;
+    }
+
+    /** Records the gateway's answer; when the row cannot be written, keeps the answer in the job data for the next run. */
+    @SuppressWarnings("PMD.AvoidCatchingGenericException") // a failed status write must not turn an answer into "unknown"
+    private ExecutionInfo writeOrKeepAnswer(final ExecutionInfo executionInfo, final HearingConfirmationEntity row,
+                                            final long sending, final String answer, final Supplier<ExecutionInfo> write) {
+        ExecutionInfo next;
+        try {
+            next = write.get();
+        } catch (RuntimeException e) {
+            log.error("Hearing confirmation {}: gateway answer {} could not be saved ({}); saved by the next run", row.getId(),
+                    answer, e.getClass().getSimpleName());
+            next = keepAnswer(executionInfo, sending, answer);
+        }
+        return next;
+    }
+
+    /** The answer kept by an earlier run for the row's current SENDING version, if any. */
+    private static Optional<String> answerKeptFor(final ExecutionInfo executionInfo, final HearingConfirmationEntity row) {
+        final JsonObject jobData = executionInfo.getJobData();
+        final Optional<String> answer;
+        if (jobData != null && jobData.get(ANSWERED_AT_VERSION) instanceof JsonNumber atVersion
+                && atVersion.longValue() == row.getVersion() && jobData.containsKey(ANSWER)) {
+            answer = Optional.of(jobData.getString(ANSWER));
+        } else {
+            answer = Optional.empty();
+        }
+        return answer;
+    }
+
+    private ExecutionInfo recordKeptAnswer(final ExecutionInfo executionInfo, final HearingConfirmationEntity row,
+                                           final String answer) {
+        log.info("Hearing confirmation {}: saving the gateway answer an earlier run could not save ({})", row.getId(), answer);
+        return SENT_ANSWER.equals(answer)
+                ? recordSent(executionInfo, row, row.getVersion())
+                : retryOrParkAnswered(executionInfo, row, row.getVersion(), answer);
+    }
+
+    /**
+     * Runs again after the first retry delay with the answer in the job data (cp-task-manager saves job data on this
+     * path, not on a retry); no attempt is used. Should the job data not be saved either, the next run finds the row
+     * SENDING without an answer and parks it as outcome unknown: never a resend.
+     */
+    private ExecutionInfo keepAnswer(final ExecutionInfo executionInfo, final long sending, final String answer) {
+        final JsonObject jobData = Json.createObjectBuilder(executionInfo.getJobData())
+                .add(ANSWERED_AT_VERSION, sending).add(ANSWER, answer).build();
+        return executionInfo().from(executionInfo).withJobData(jobData).withExecutionStatus(INPROGRESS).withShouldRetry(false)
+                .withAssignedTaskStartTime(ZonedDateTime.now(clock).plus(properties.getRetryDurations().getFirst())).build();
     }
 
     /**
@@ -202,18 +292,13 @@ public class ConfirmHearingTask implements ExecutableTask {
     }
 
     /** Retried while attempts remain (the row shows the failure meanwhile), then parked. */
-    @SuppressWarnings("PMD.AvoidCatchingGenericException") // a failed status write must not stop the retry (FR-012)
     private ExecutionInfo retryOrPark(final ExecutionInfo executionInfo, final HearingConfirmationEntity row, final long version,
                                       final FailureKind kind, final String code) {
         final Integer remaining = executionInfo.getRetryAttemptsRemaining();
         final ExecutionInfo next;
         if (remaining != null && remaining > 1) {
-            boolean current = true;
-            try {
-                current = store.markStatus(row.getId(), version, HearingConfirmationStatus.RECEIVED, kind, code);
-            } catch (RuntimeException e) {
-                log.error("Hearing confirmation {}: failure {} could not be saved ({})", row.getId(), code, e.getClass().getSimpleName());
-            }
+            // a failed status write must not stop the retry (FR-012)
+            final boolean current = markOrAssumeCurrent(row, version, HearingConfirmationStatus.RECEIVED, kind, code);
             next = current ? executionInfo().from(executionInfo).withExecutionStatus(INPROGRESS).withShouldRetry(true).build()
                     : runAgainNow(executionInfo, row);
         } else {
@@ -223,19 +308,31 @@ public class ConfirmHearingTask implements ExecutableTask {
     }
 
     /** Parks the job (FR-009); also when the status cannot be saved (FR-012), but not over a newer event's data. */
-    @SuppressWarnings("PMD.AvoidCatchingGenericException") // a failed status write must not stop the park (FR-012)
     private ExecutionInfo park(final ExecutionInfo executionInfo, final HearingConfirmationEntity row, final long version,
                                final FailureKind kind, final String code) {
         // the job row first, so a run that finds the row PARKED is always a restart by support (JobParking.parkRunningJob)
         parking.parkRunningJob(executionInfo);
-        boolean current = true;
-        try {
-            current = store.markStatus(row.getId(), version, HearingConfirmationStatus.PARKED, kind, code);
-        } catch (RuntimeException e) {
-            log.error("Hearing confirmation {}: status of the park could not be saved ({})", row.getId(), e.getClass().getSimpleName());
-        }
+        // a failed status write must not stop the park (FR-012)
+        final boolean current = markOrAssumeCurrent(row, version, HearingConfirmationStatus.PARKED, kind, code);
         return current ? parking.park(executionInfo, EnforcementFlow.HEARING_CONFIRMED, row.getId(), kind, code)
                 : runAgainNow(executionInfo, row);
+    }
+
+    /**
+     * The version-checked status write of a retry or a park: false when a newer event changed the row meanwhile; true
+     * also when the write itself fails (FR-012), so the retry or park still happens.
+     */
+    @SuppressWarnings("PMD.AvoidCatchingGenericException") // a failed status write must not stop the retry or park (FR-012)
+    private boolean markOrAssumeCurrent(final HearingConfirmationEntity row, final long version, final HearingConfirmationStatus status,
+                                        final FailureKind kind, final String code) {
+        boolean current = true;
+        try {
+            current = store.markStatus(row.getId(), version, status, kind, code);
+        } catch (RuntimeException e) {
+            log.error("Hearing confirmation {}: status {} ({}) could not be saved ({})", row.getId(), status, code,
+                    e.getClass().getSimpleName());
+        }
+        return current;
     }
 
     /**

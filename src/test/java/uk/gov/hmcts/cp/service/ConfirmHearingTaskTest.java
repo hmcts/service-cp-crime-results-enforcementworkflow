@@ -448,6 +448,123 @@ class ConfirmHearingTaskTest {
         assertThat(task.execute(info(4)).getExecutionStatus()).isEqualTo(ExecutionStatus.COMPLETED);
     }
 
+    // ---- Tech Lead review (2026-12-23): the gateway answered but the row could not be updated ----
+
+    // a database blip on the SENT write: the answer is kept for the next run, never read later as "interrupted"
+    @Test
+    void an_accepted_confirmation_whose_sent_write_fails_should_keep_the_answer_not_park() {
+        givenRow(null, WINTER_SITTING_DAY);
+        givenEnforcementCase("12GD3456789");
+        givenSending();
+        when(gateway.confirmHearing(any())).thenReturn(new GatewayResult.Success(null, null, 200));
+        when(store.markStatus(ID, VERSION + 1, HearingConfirmationStatus.SENT, null, null)).thenThrow(DB_DOWN);
+
+        final ExecutionInfo next = task.execute(info(4));
+
+        assertKeptAnswer(next, VERSION + 1, ConfirmHearingTask.SENT_ANSWER);
+        verify(store, never()).markStatus(any(), anyLong(), eq(HearingConfirmationStatus.PARKED), any(), any());
+        verify(store, never()).markStatus(any(), anyLong(), eq(HearingConfirmationStatus.RECEIVED), any(), any());
+    }
+
+    @Test
+    void a_row_found_sending_with_a_kept_sent_answer_should_end_sent_without_a_call() {
+        givenRow(null, WINTER_SITTING_DAY).setStatus(HearingConfirmationStatus.SENDING);
+        when(store.markStatus(ID, VERSION, HearingConfirmationStatus.SENT, null, null)).thenReturn(true);
+
+        assertThat(task.execute(infoWithAnswer(4, VERSION, ConfirmHearingTask.SENT_ANSWER)).getExecutionStatus())
+                .isEqualTo(ExecutionStatus.COMPLETED);
+
+        verify(store, never()).markStatus(any(), anyLong(), eq(HearingConfirmationStatus.PARKED), any(), any());
+        verifyNoInteractions(progression, gateway);
+    }
+
+    @Test
+    void a_kept_sent_answer_whose_write_fails_again_should_be_kept_again() {
+        givenRow(null, WINTER_SITTING_DAY).setStatus(HearingConfirmationStatus.SENDING);
+        when(store.markStatus(ID, VERSION, HearingConfirmationStatus.SENT, null, null)).thenThrow(DB_DOWN);
+
+        assertKeptAnswer(task.execute(infoWithAnswer(4, VERSION, ConfirmHearingTask.SENT_ANSWER)), VERSION,
+                ConfirmHearingTask.SENT_ANSWER);
+        verifyNoInteractions(gateway);
+    }
+
+    // an answer kept for an earlier SENDING (a newer event and a later send since) says nothing about this one
+    @Test
+    void an_answer_kept_for_another_version_should_not_count() {
+        givenRow(null, WINTER_SITTING_DAY).setStatus(HearingConfirmationStatus.SENDING);
+        when(store.markStatus(any(), anyLong(), any(), any(), any())).thenReturn(true);
+
+        ParkedAssertions.assertParked(task.execute(infoWithAnswer(4, VERSION - 2, ConfirmHearingTask.SENT_ANSWER)));
+
+        verify(store).markStatus(ID, VERSION, HearingConfirmationStatus.PARKED, FailureKind.OUTCOME_UNKNOWN, ConfirmHearingTask.INTERRUPTED);
+    }
+
+    @Test
+    void a_not_delivered_confirmation_whose_write_fails_should_keep_the_answer_not_park() {
+        givenRow(null, WINTER_SITTING_DAY);
+        givenEnforcementCase("12GD3456789");
+        givenSending();
+        when(gateway.confirmHearing(any())).thenReturn(new GatewayResult.Failure(503, "HTTP 503", FailureKind.NOT_DELIVERED));
+        when(store.markStatus(any(), anyLong(), any(), any(), any())).thenThrow(DB_DOWN);
+
+        assertKeptAnswer(task.execute(info(4)), VERSION + 1, "GATEWAY_NOT_DELIVERED_HTTP_503");
+    }
+
+    @Test
+    void a_row_found_sending_with_a_kept_not_delivered_answer_should_be_retried_without_a_call() {
+        givenRow(null, WINTER_SITTING_DAY).setStatus(HearingConfirmationStatus.SENDING);
+        when(store.markStatus(any(), anyLong(), any(), any(), any())).thenReturn(true);
+
+        assertThat(task.execute(infoWithAnswer(3, VERSION, "GATEWAY_NOT_DELIVERED_HTTP_503")).isShouldRetry()).isTrue();
+
+        verify(store).markStatus(ID, VERSION, HearingConfirmationStatus.RECEIVED, FailureKind.NOT_DELIVERED,
+                "GATEWAY_NOT_DELIVERED_HTTP_503");
+        verifyNoInteractions(progression, gateway);
+    }
+
+    @Test
+    void a_kept_not_delivered_answer_on_the_last_attempt_should_be_parked_as_not_delivered() {
+        givenRow(null, WINTER_SITTING_DAY).setStatus(HearingConfirmationStatus.SENDING);
+        when(store.markStatus(any(), anyLong(), any(), any(), any())).thenReturn(true);
+
+        ParkedAssertions.assertParked(task.execute(infoWithAnswer(1, VERSION, "GATEWAY_NOT_DELIVERED_HTTP_503")));
+
+        verify(store).markStatus(ID, VERSION, HearingConfirmationStatus.PARKED, FailureKind.NOT_DELIVERED,
+                "GATEWAY_NOT_DELIVERED_HTTP_503");
+    }
+
+    // the request is built before SENDING: a row that cannot be turned into a request is never left SENDING
+    @Test
+    void a_request_that_cannot_be_built_should_not_mark_the_row_sending() {
+        givenRow(null, null);
+        givenEnforcementCase("12GD3456789");
+        when(store.markStatus(any(), anyLong(), any(), any(), any())).thenReturn(true);
+
+        assertThat(task.execute(info(3)).isShouldRetry()).isTrue();
+
+        verify(store, never()).markSending(any(), anyLong(), any(), any());
+        verifyNoInteractions(gateway);
+    }
+
+    private static final org.springframework.dao.DataAccessResourceFailureException DB_DOWN =
+            new org.springframework.dao.DataAccessResourceFailureException("down");
+
+    private static void assertKeptAnswer(final ExecutionInfo next, final long atVersion, final String answer) {
+        assertThat(next.getExecutionStatus()).isEqualTo(ExecutionStatus.INPROGRESS);
+        assertThat(next.isShouldRetry()).isFalse();
+        assertThat(next.getAssignedTaskStartTime()).isEqualTo(ZonedDateTime.ofInstant(NOW.plusSeconds(5), ZoneOffset.UTC));
+        assertThat(next.getJobData().getJsonNumber(ConfirmHearingTask.ANSWERED_AT_VERSION).longValue()).isEqualTo(atVersion);
+        assertThat(next.getJobData().getString(ConfirmHearingTask.ANSWER)).isEqualTo(answer);
+        assertThat(next.getJobData().getString("hearingConfirmationId")).isEqualTo(ID.toString());
+    }
+
+    private static ExecutionInfo infoWithAnswer(final int retriesRemaining, final long atVersion, final String answer) {
+        return ExecutionInfo.executionInfo().from(info(retriesRemaining))
+                .withJobData(jakarta.json.Json.createObjectBuilder().add("hearingConfirmationId", ID.toString())
+                        .add(ConfirmHearingTask.ANSWERED_AT_VERSION, atVersion).add(ConfirmHearingTask.ANSWER, answer).build())
+                .build();
+    }
+
     private static HearingConfirmationEntity copyWithStatus(final HearingConfirmationEntity row, final HearingConfirmationStatus status) {
         final HearingConfirmationEntity copy = new HearingConfirmationEntity();
         copy.setId(row.getId());

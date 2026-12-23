@@ -237,6 +237,38 @@ class HearingConfirmedIntegrationTest extends EmbeddedBrokerIntegrationTestBase 
                 && line.contains("hearing=" + hearingId))).hasSize(3);
     }
 
+    // Tech Lead review (2026-12-23): Libra accepted it, but the database refused the SENT write once. The answer is kept
+    // in the job data and saved by the next run: the row ends SENT, never parked as outcome unknown, and nothing is resent
+    @Test
+    void anAcceptedConfirmationWhoseSentWriteFailsShouldEndSentNotParked(final CapturedOutput output) {
+        stubProgressionCase(caseId.toString(), ENFORCEMENT_OU_CODE, caseUrn);
+        gatewayAnswers(200);
+        // the database refuses the first SENT write of this case's row
+        jdbc.execute("CREATE SEQUENCE hc_fail_seq");
+        jdbc.execute("CREATE TABLE hc_fail_case (case_id text)");
+        jdbc.update("INSERT INTO hc_fail_case (case_id) VALUES (?)", caseId.toString());
+        jdbc.execute("CREATE FUNCTION hc_fail_first_saves() RETURNS trigger AS $$ BEGIN"
+                + " IF NEW.status::text = 'SENT' AND NEW.case_id::text IN (SELECT case_id FROM hc_fail_case) THEN"
+                + " IF nextval('hc_fail_seq') <= 1 THEN RAISE EXCEPTION 'database down'; END IF; END IF;"
+                + " RETURN NEW; END $$ LANGUAGE plpgsql");
+        jdbc.execute("CREATE TRIGGER hc_fail_first_saves BEFORE UPDATE ON hearing_confirmation FOR EACH ROW EXECUTE FUNCTION hc_fail_first_saves()");
+
+        publish("2026-07-01T09:00:00Z", "2026-07-15T09:30:00.000Z", null);
+
+        await().atMost(PROCESSING_TIMEOUT).until(() -> row().getStatus() == HearingConfirmationStatus.SENT);
+        assertThat(row()).satisfies(row -> {
+            assertThat(row.getAttemptCount()).isEqualTo(1);
+            assertThat(row.getFailureKind()).isNull();
+            assertThat(row.getLastError()).isNull();
+        });
+        assertThat(callbacks()).hasSize(1);
+        // two SENT writes: the one refused, then the next run's
+        assertThat(jdbc.queryForObject("SELECT last_value FROM hc_fail_seq", Long.class)).isEqualTo(2L);
+        assertThat(output.getAll()).contains("gateway answer SENT could not be saved");
+        final String rowId = row().getId().toString();
+        assertThat(output.getAll().lines().filter(line -> line.contains("PARKED flow=") && line.contains(rowId))).isEmpty();
+    }
+
     // FR-005, R5: a confirmation left SENDING by a stopped pod is parked as outcome unknown with its job; a fresh lock
     // is left to its run
     @Test

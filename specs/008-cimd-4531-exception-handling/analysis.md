@@ -338,3 +338,36 @@ subscriptions already on the broker. Added `EnforcementSwitchedOffAfterOnIntegra
 (as an earlier run left them), a hearing-confirmed and a document generator event are published, and with the flag
 off both stay queued, no listener runs and nothing is called. ADR-007's consequences now state the behaviour both
 ways and the backlog a long switch-off leaves on the broker.
+
+## Tech Lead review (2026-12-23)
+
+Two regressions where a successful case was reported as failed; both confirmed and fixed.
+
+**1. Hearing confirmation accepted by Libra, then parked as outcome unknown (`ConfirmHearingTask`).** After SENDING
+(version v+1), a database failure on the SENT write threw out of `send()` into `confirm()`'s catch, which only knows
+the version read before SENDING (v). Its retry write could never match the row, so the row stayed SENDING and the next
+run (or the stale sweeper) parked it as `OUTCOME_UNKNOWN` / `INTERRUPTED`, although Libra had it. The same happened to
+a "not delivered" answer whose RECEIVED write failed: certainly not received, yet parked as unknown. A simple version
+fix would have been worse: writing RECEIVED at v+1 would resend an accepted confirmation. Fix: when the gateway has
+answered but the row cannot be updated, the answer is kept in the job data with the SENDING version
+(`gatewayAnsweredAtVersion`, `gatewayAnswer`) on cp-task-manager's run-again path (the only path that saves job data;
+no attempt used), and the next run that finds the row SENDING at that version records it: SENT, or not delivered
+(retried, parked on the last attempt). An answer for another version is ignored (a newer event and send since). The
+request is now built before SENDING, so nothing between the SENDING write and the call can throw. Limit: if the
+database is down long enough that the job data cannot be saved either, the next run finds SENDING without an answer and
+parks it as outcome unknown, as before: never a resend. Tests: seven unit tests in `ConfirmHearingTaskTest`;
+`HearingConfirmedIntegrationTest.anAcceptedConfirmationWhoseSentWriteFailsShouldEndSentNotParked` (a database trigger
+refuses the first SENT write; the row ends SENT, one call, no PARKED line).
+
+**2. Notify reply processor off while enforcement is on (`GovUkNotifyServiceBusConfig`).** The processor used
+`@ConditionalOnProperty(havingValue = "true")`, which matches only the text `true`, while `EnforcementFlag` binds a
+boolean (`true`, `on`, `yes`, `1`, any case). With `ENFORCEMENT_ENABLED=1` every other part of enforcement ran and
+team emails were sent, but no reply was read, so each was parked after 30 minutes as `EMAIL_OUTCOME_UNKNOWN`. Fix:
+`EnforcementEnabledCondition` reads the flag with the same conversion; a value that is not a boolean fails startup,
+as it does in `EnforcementFlag`. Test: `EnforcementEnabledConditionTest` (the condition and the flag agree for every
+spelling; absent means off). The gateway reads the flag only through its own `EnforcementFlag`: not affected.
+
+**Same class, not changed (pre-existing, for the Tech Lead):** in the hearing-resulted flow, a database failure on the
+write after GOB accepted (`recordSucceeded`) leaves the submission SENDING; the next attempt marks it failed (outcome
+unknown, R19, since feature 003) and parks the notification. Never a resend, but the GOB data is not handed over until
+support acts. Fixing it needs GOB's reply kept for the next run, a larger change.
