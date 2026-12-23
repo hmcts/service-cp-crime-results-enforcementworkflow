@@ -10,6 +10,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.core.JacksonException;
 import uk.gov.hmcts.cp.config.HearingResultProperties;
 import uk.gov.hmcts.cp.config.PayloadJson;
+import uk.gov.hmcts.cp.entity.FailureKind;
 import uk.gov.hmcts.cp.entity.GobSentOffenceEntity;
 import uk.gov.hmcts.cp.entity.HearingResultSubmissionEntity;
 import uk.gov.hmcts.cp.entity.SubmissionStatus;
@@ -71,6 +72,14 @@ public class SubmissionStore {
      * when another share recorded one of the items meanwhile (nothing is recorded; the caller filters again).
      */
     public SendingRecord recordSending(final SubmissionKey key, final String requestJson, final List<SentItem> sentItems) {
+        final Optional<HearingResultSubmissionEntity> notDelivered = repository
+                .findByCorrelationIdAndCaseIdAndDefendantId(key.correlationId(), key.caseId(), key.defendantId())
+                .filter(row -> row.getStatus() == SubmissionStatus.NOT_DELIVERED);
+        return notDelivered.isPresent() ? resend(key, notDelivered.get().getId(), requestJson, sentItems)
+                : recordNewSending(key, requestJson, sentItems);
+    }
+
+    private SendingRecord recordNewSending(final SubmissionKey key, final String requestJson, final List<SentItem> sentItems) {
         final HearingResultSubmissionEntity entity = newRow(key, SubmissionStatus.SENDING);
         entity.setRequestPayload(requestJson);
         SendingRecord record;
@@ -93,6 +102,71 @@ public class SubmissionStore {
             }
         }
         return record;
+    }
+
+    /**
+     * Feature 008 (CIMD-4635, research R3): the next attempt of a share that was not delivered reuses its row (the unique
+     * key holds): back to SENDING with the new payload, one more attempt, and its items recorded as sent again, in one
+     * transaction. {@link SendingRecord.ItemsAlreadySent} when another share sent one of them meanwhile (the row stays
+     * NOT_DELIVERED; the caller filters again). Only one job runs a notification, so no other attempt reuses it at the
+     * same time.
+     */
+    private SendingRecord resend(final SubmissionKey key, final UUID id, final String requestJson, final List<SentItem> sentItems) {
+        SendingRecord record;
+        try {
+            record = transactionTemplate.execute(status -> {
+                final HearingResultSubmissionEntity row = repository.findById(id).orElseThrow();
+                final SendingRecord result;
+                if (row.getStatus() == SubmissionStatus.NOT_DELIVERED) {
+                    row.setStatus(SubmissionStatus.SENDING);
+                    row.setRequestPayload(requestJson);
+                    row.setAttemptCount(row.getAttemptCount() + 1);
+                    row.setHttpStatus(null);
+                    row.setErrorDetail(null);
+                    row.setFailureKind(null);
+                    repository.saveAndFlush(row);
+                    sentItems.stream().sorted(SENT_ITEM_ORDER)
+                            .forEach(item -> sentOffenceRepository.saveAndFlush(sentItemRow(key, id, item)));
+                    result = new SendingRecord.Recorded(id);
+                } else {
+                    result = new SendingRecord.AlreadyRecorded();
+                }
+                return result;
+            });
+        } catch (DataIntegrityViolationException e) {
+            if (anyAlreadySent(key.caseId(), sentItems)) {
+                record = new SendingRecord.ItemsAlreadySent();
+            } else {
+                throw new IllegalStateException("Could not resend submission " + id + " for hearing " + key.hearingId()
+                        + " (integrity violation other than the sent-offence keys)");
+            }
+        }
+        return record;
+    }
+
+    /**
+     * Feature 008 (CIMD-4635, research R3): the gateway certainly did not deliver it. In one transaction the row becomes
+     * NOT_DELIVERED and its items are released, so the retry really sends them again; nothing reached GOB.
+     */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void markNotDelivered(final UUID id, final Integer httpStatus, final String detail) {
+        final HearingResultSubmissionEntity entity = repository.findById(id).orElseThrow();
+        entity.setStatus(SubmissionStatus.NOT_DELIVERED);
+        entity.setFailureKind(FailureKind.NOT_DELIVERED);
+        entity.setHttpStatus(httpStatus);
+        entity.setErrorDetail(detail);
+        sentOffenceRepository.deleteBySubmissionId(id);
+    }
+
+    /**
+     * Feature 008 (FR-003, FR-006): something CP depends on was unavailable before the call (e.g. reference data), so
+     * nothing reached GOB. Recorded as NOT_DELIVERED, with no request payload and nothing marked as sent; retried.
+     */
+    public void recordNotDelivered(final SubmissionKey key, final String detail) {
+        final HearingResultSubmissionEntity entity = newRow(key, SubmissionStatus.NOT_DELIVERED);
+        entity.setFailureKind(FailureKind.NOT_DELIVERED);
+        entity.setErrorDetail("NOT_SENT – " + detail);
+        insertIfAbsent(entity);
     }
 
     /** Unsendable: the request could not be built (FR-013). There is no request payload; {@code detail} carries no PII. */
@@ -123,16 +197,6 @@ public class SubmissionStore {
     }
 
     /**
-     * Nothing was sent to GOB because something CP depends on failed before the call (e.g. reference data
-     * unavailable). The outcome is known, so the row is FAILED with the reason and no request payload.
-     */
-    public void recordNotSent(final SubmissionKey key, final String detail) {
-        final HearingResultSubmissionEntity entity = newRow(key, SubmissionStatus.FAILED);
-        entity.setErrorDetail("NOT_SENT – " + detail);
-        insertIfAbsent(entity);
-    }
-
-    /**
      * The submissions GOB accepted for a case and defendant, most recent first (feature 002 research R16: the
      * GOB data reused for a reshare or a share with nothing new).
      */
@@ -142,13 +206,35 @@ public class SubmissionStore {
                 .toList();
     }
 
-    /** The gateway rejected or failed the call. {@code httpStatus} is null when no response was received. No retry (R12). */
+    /**
+     * The gateway rejected the call or its outcome is unknown ({@code kind}, feature 008). {@code httpStatus} is null when no
+     * response was received. Never resent automatically: the notification is parked (FR-007).
+     */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
-    public void recordFailed(final UUID id, final Integer httpStatus, final String detail) {
+    public void recordFailed(final UUID id, final Integer httpStatus, final String detail, final FailureKind kind) {
         final HearingResultSubmissionEntity entity = repository.findById(id).orElseThrow();
         entity.setStatus(SubmissionStatus.FAILED);
         entity.setHttpStatus(httpStatus);
         entity.setErrorDetail(detail);
+        entity.setFailureKind(kind);
+    }
+
+    /**
+     * Feature 008 (R4): a restart by support reopens the notification's FAILED and MAPPING_FAILED submissions: they become
+     * NOT_DELIVERED with their items released, so the share is mapped and sent again (reusing the row). A SUCCEEDED
+     * submission is never reopened. Returns how many were reopened.
+     */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public int reopenForRestart(final UUID notificationId) {
+        int reopened = 0;
+        for (final HearingResultSubmissionEntity row : repository.findByCorrelationId(notificationId)) {
+            if (row.getStatus() == SubmissionStatus.FAILED || row.getStatus() == SubmissionStatus.MAPPING_FAILED) {
+                row.setStatus(SubmissionStatus.NOT_DELIVERED);
+                sentOffenceRepository.deleteBySubmissionId(row.getId());
+                reopened++;
+            }
+        }
+        return reopened;
     }
 
     public List<UUID> findStaleSending(final Instant cutoff) {
@@ -158,7 +244,8 @@ public class SubmissionStore {
     /** A stale SENDING row becomes FAILED with an unknown outcome, and is never resent (research.md R19). */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void markInterrupted(final UUID id) {
-        repository.failIfSending(id, OUTCOME_UNKNOWN_INTERRUPTED, Instant.now(clock), SubmissionStatus.FAILED, SubmissionStatus.SENDING);
+        repository.failIfSending(id, OUTCOME_UNKNOWN_INTERRUPTED, Instant.now(clock), SubmissionStatus.FAILED, SubmissionStatus.SENDING,
+                FailureKind.OUTCOME_UNKNOWN);
     }
 
     private static HearingResultSubmissionEntity newRow(final SubmissionKey key, final SubmissionStatus status) {
@@ -195,21 +282,43 @@ public class SubmissionStore {
     /**
      * Inserts the row, or returns empty when a row for the same share/case/defendant already exists (the
      * unique key). Any other integrity violation (e.g. a NOT NULL column) is a defect, not a duplicate. It is
-     * rethrown without the database message, which can contain the payload (PII).
+     * rethrown without the database message, which can contain the payload (PII). A NOT_DELIVERED row (feature 008) is
+     * the earlier attempt of this share, not a duplicate: it takes the new outcome instead.
      */
     private Optional<UUID> insertIfAbsent(final HearingResultSubmissionEntity entity) {
         Optional<UUID> id;
         try {
             id = Optional.of(transactionTemplate.execute(status -> repository.saveAndFlush(entity).getId()));
         } catch (DataIntegrityViolationException e) {
-            if (findExisting(entity.getCorrelationId(), entity.getCaseId(), entity.getDefendantId()).isEmpty()) {
+            final Optional<ExistingSubmission> existing = findExisting(entity.getCorrelationId(), entity.getCaseId(),
+                    entity.getDefendantId());
+            if (existing.isEmpty()) {
                 throw new IllegalStateException("Could not record " + entity.getStatus() + " submission for hearing "
                         + entity.getHearingId() + " case " + entity.getCaseId() + " defendant " + entity.getDefendantId()
                         + " (integrity violation other than the unique key)");
             }
-            id = Optional.empty();
+            id = existing.get().status() == SubmissionStatus.NOT_DELIVERED ? takeOver(existing.get().id(), entity) : Optional.empty();
         }
         return id;
+    }
+
+    /** The NOT_DELIVERED row of an earlier attempt takes this attempt's outcome (same share, case and defendant). */
+    private Optional<UUID> takeOver(final UUID id, final HearingResultSubmissionEntity outcome) {
+        return Optional.ofNullable(transactionTemplate.execute(status -> {
+            final HearingResultSubmissionEntity row = repository.findById(id).orElseThrow();
+            UUID taken = null;
+            if (row.getStatus() == SubmissionStatus.NOT_DELIVERED) {
+                row.setStatus(outcome.getStatus());
+                row.setErrorDetail(outcome.getErrorDetail());
+                row.setFailureKind(outcome.getFailureKind());
+                row.setHttpStatus(null);
+                row.setRequestPayload(null);
+                row.setAttemptCount(row.getAttemptCount() + 1);
+                repository.saveAndFlush(row);
+                taken = id;
+            }
+            return taken;
+        }));
     }
 
     /**

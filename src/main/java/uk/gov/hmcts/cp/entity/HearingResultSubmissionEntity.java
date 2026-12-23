@@ -69,6 +69,15 @@ public class HearingResultSubmissionEntity {
     @Column(name = "error_detail")
     private String errorDetail;
 
+    /** Why it failed (feature 008); set on {@code FAILED} and {@code NOT_DELIVERED}. */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "failure_kind", length = 20)
+    private FailureKind failureKind;
+
+    /** Attempts made with this row: 1, plus 1 each time a {@code NOT_DELIVERED} row is reused (feature 008, R3). */
+    @Column(name = "attempt_count", nullable = false)
+    private int attemptCount = 1;
+
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
 

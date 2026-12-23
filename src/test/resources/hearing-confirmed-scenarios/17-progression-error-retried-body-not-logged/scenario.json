@@ -1,0 +1,42 @@
+{
+  "description": "Feature 008 (FR-020): Progression fails (500) with a body echoing case data: retried, then parked; no callback, and only the case id and status are logged (constitution IV)",
+  "event": {
+    "confirmedHearing": {
+      "id": "ad3f98f5-6958-5041-8aff-771f43494fd6",
+      "courtCentre": {
+        "code": "B01LY00"
+      },
+      "hearingDays": [
+        {
+          "sittingDay": "2026-07-15T09:30:00.000Z"
+        }
+      ],
+      "prosecutionCases": [
+        {
+          "id": "5b1f6c1e-1111-4a2b-9c3d-000000000001"
+        }
+      ]
+    },
+    "sendNotificationToParties": true
+  },
+  "progression": {
+    "5b1f6c1e-1111-4a2b-9c3d-000000000001": {
+      "status": 500,
+      "body": "{\"message\":\"defendant Edward Harrison lookup failed\"}"
+    }
+  },
+  "expected": {
+    "callbacks": [],
+    "logMustNotContain": [
+      "Edward",
+      "Harrison"
+    ],
+    "confirmations": {
+      "5b1f6c1e-1111-4a2b-9c3d-000000000001": {
+        "status": "PARKED",
+        "failureKind": "NOT_DELIVERED",
+        "lastError": "ProgressionUnavailableException"
+      }
+    }
+  }
+}

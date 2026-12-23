@@ -37,9 +37,16 @@ public class UploadCaseMaterialTask implements ExecutableTask {
     private final ProgressionClient progressionClient;
     private final ResultNotificationRetries retries;
 
+    /** Runs in the job's log context (feature 008, FR-029): its record id and task name in the MDC. */
     @Override
-    @SuppressWarnings("PMD.AvoidCatchingGenericException")
     public ExecutionInfo execute(final ExecutionInfo executionInfo) {
+        try (JobLogContext _ = JobLogContext.forJob(executionInfo)) {
+            return runTask(executionInfo);
+        }
+    }
+
+    @SuppressWarnings("PMD.AvoidCatchingGenericException")
+    private ExecutionInfo runTask(final ExecutionInfo executionInfo) {
         final UUID id = resultNotificationIdOf(executionInfo.getJobData());
         ExecutionInfo next;
         try {
@@ -48,7 +55,7 @@ public class UploadCaseMaterialTask implements ExecutableTask {
             log.error("Enforcement result notification {} case material upload failed ({})", id, e.getClass().getSimpleName());
             final BiConsumer<UUID, String> storeFailure = alreadyUploaded(id)
                     ? store::markCaseMaterialAttachFailed : store::markCaseMaterialUploadFailed;
-            next = retries.retryOrFail(executionInfo, id, e.getClass().getSimpleName(), storeFailure);
+            next = retries.retryOrPark(executionInfo, id, e.getClass().getSimpleName(), storeFailure);
         }
         return next;
     }
@@ -67,10 +74,11 @@ public class UploadCaseMaterialTask implements ExecutableTask {
             next = ResultNotificationRetries.completed(executionInfo);
         } else {
             final EnforcementResultNotificationEntity entity = row.get();
-            final UUID materialId = entity.getCaseMaterialStatus() == CaseMaterialStatus.UPLOADED
-                    ? entity.getMaterialId() : uploadFile(id);
+            final UUID materialId = isUploaded(entity) ? entity.getMaterialId() : uploadFile(id);
             progressionClient.addCourtDocument(materialId, entity.getProsecutionCaseId());
             store.markCaseMaterialAttached(id);
+            // FR-018, feature 008: the blobs go once the email is SENT too (whichever finishes last purges them)
+            ResultNotificationBlobs.purgeIfDone(store, blobClient, id);
             next = ResultNotificationRetries.completed(executionInfo);
         }
         return next;
@@ -84,6 +92,11 @@ public class UploadCaseMaterialTask implements ExecutableTask {
     }
 
     private boolean alreadyUploaded(final UUID id) {
-        return store.find(id).map(row -> row.getCaseMaterialStatus() == CaseMaterialStatus.UPLOADED).orElse(false);
+        return store.find(id).map(UploadCaseMaterialTask::isUploaded).orElse(false);
+    }
+
+    // feature 008 (FR-022): a restart after a failed attach only attaches again; the file is never uploaded twice
+    private static boolean isUploaded(final EnforcementResultNotificationEntity row) {
+        return row.getCaseMaterialStatus() == CaseMaterialStatus.UPLOADED || row.getCaseMaterialStatus() == CaseMaterialStatus.ATTACH_FAILED;
     }
 }

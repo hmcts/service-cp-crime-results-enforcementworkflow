@@ -29,15 +29,22 @@ public class NotificationProperties {
     private List<Duration> retryDurations = new ArrayList<>(List.of(Duration.ofSeconds(10), Duration.ofSeconds(60),
             Duration.ofSeconds(300)));
 
-    /** Automatic replays of a stored failure (research R10, spec FR-015); after the last one it stays stored. */
+    /** Back-off between the attempts of Task 2, publishing the GOB data event (feature 008, Q5): 5, 10 and 20 s. */
     @NotEmpty
-    private List<Duration> replaySchedule = new ArrayList<>(List.of(Duration.ofMinutes(15), Duration.ofHours(1),
-            Duration.ofHours(4), Duration.ofHours(12), Duration.ofHours(24)));
+    private List<Duration> publishRetryDurations = new ArrayList<>(List.of(Duration.ofSeconds(5), Duration.ofSeconds(10),
+            Duration.ofSeconds(20)));
 
-    @AssertTrue(message = "cp.notification.retry-durations and replay-schedule must be positive durations")
+    /**
+     * Feature 008 (US5, FR-017, research R11): when a share's Task 1 or Task 2 is parked, tell hearing-nows that its held
+     * NOWs will get no GOB data ({@code public.enforcementworkflow.enforcement-nows-data-failed}). Off by default: turn it
+     * on only once hearing-nows subscribes (quickstart §4 step 6).
+     */
+    private boolean nowsDataFailedEventEnabled;
+
+    @AssertTrue(message = "cp.notification.retry-durations and publish-retry-durations must be positive durations")
     public boolean isDurationsPositive() {
         return retryDurations.stream().allMatch(d -> !d.isNegative() && !d.isZero())
-                && replaySchedule.stream().allMatch(d -> !d.isNegative() && !d.isZero());
+                && publishRetryDurations.stream().allMatch(d -> !d.isNegative() && !d.isZero());
     }
 
     public boolean isAllowed(final String systemUser) {

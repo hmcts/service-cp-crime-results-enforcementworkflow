@@ -23,9 +23,10 @@ import java.util.UUID;
  * <p>Feature 007: when the hearing confirmed intake runs (the {@code docker} profile and
  * {@code spring.jms.listener.auto-startup}, i.e. {@code ARTEMIS_LISTENER_ENABLED}, as the gateway's listener), it also
  * requires the Progression system user, the broker URL and the public event topic, as the enforcement gateway did for its
- * listener (research R3). {@code intakeRunning} is not a flag: it is derived from the {@code docker} profile and
- * {@code ARTEMIS_LISTENER_ENABLED}, the conditions the intake starts under (the umbrella enforcement feature flag of
- * feature 008, FR-028, will join them). The startup line says {@code hearingConfirmedIntake=running|stopped}.
+ * listener (research R3). {@code intakeRunning} is not a flag: it is derived from the conditions the intake starts
+ * under, the umbrella enforcement feature flag ({@link EnforcementFlag}, feature 008, FR-028), the {@code docker}
+ * profile and {@code ARTEMIS_LISTENER_ENABLED}; with enforcement off the Progression system user is not required. The
+ * startup line says {@code enforcement=on|off} and {@code hearingConfirmedIntake=running|stopped}.
  *
  * <p>The startup line carries hosts only, never whole URLs (a path or query can carry a token), never a system user id,
  * and never a credential.
@@ -40,13 +41,14 @@ public class StartupPropertiesValidator implements InitializingBean {
     private final ResultsProperties results;
     private final ClientProperties clients;
     private final Environment environment;
+    private final EnforcementFlag enforcement;
     private final boolean listenerAutoStartup;
     private final String publicEventTopic;
     private final String brokerUrl;
     private final String datasourceUrl;
 
     public StartupPropertiesValidator(final ResultsProperties results, final ClientProperties clients,
-                                      final Environment environment,
+                                      final Environment environment, final EnforcementFlag enforcement,
                                       @Value("${spring.jms.listener.auto-startup:true}") final boolean listenerAutoStartup,
                                       @Value("${cp.messaging.public-event-topic:}") final String publicEventTopic,
                                       @Value("${spring.artemis.broker-url:}") final String brokerUrl,
@@ -54,6 +56,7 @@ public class StartupPropertiesValidator implements InitializingBean {
         this.results = results;
         this.clients = clients;
         this.environment = environment;
+        this.enforcement = enforcement;
         this.listenerAutoStartup = listenerAutoStartup;
         this.publicEventTopic = publicEventTopic;
         this.brokerUrl = brokerUrl;
@@ -64,7 +67,8 @@ public class StartupPropertiesValidator implements InitializingBean {
     public void afterPropertiesSet() {
         requireSystemUser("cp.results.cjscppuid (RESULTS_CJSCPPUID)", results.getResults().getCjscppuid());
         requireSystemUser("cp.reference-data.cjscppuid (REFERENCEDATA_CJSCPPUID)", clients.getReferenceData().getCjscppuid());
-        final boolean intakeRunning = listenerAutoStartup && environment.acceptsProfiles(Profiles.of(INTAKE_PROFILE));
+        final boolean intakeRunning = enforcement.isEnabled() && listenerAutoStartup
+                && environment.acceptsProfiles(Profiles.of(INTAKE_PROFILE));
         if (intakeRunning) {
             requireSystemUser("cp.progression.cjscppuid (PROGRESSION_CJSCPPUID)", clients.getProgression().getCjscppuid());
             requireSetting("spring.artemis.broker-url (ARTEMIS_BROKER_URL)", brokerUrl);
@@ -97,9 +101,10 @@ public class StartupPropertiesValidator implements InitializingBean {
 
     private void announce(final boolean intakeRunning) {
         final ResultsProperties.ResultsCache cache = results.getResultsCache();
-        log.info("Effective configuration. resultsHost={} referenceDataHost={} enforcementGatewayHost={} resultsCacheEnabled={}"
-                        + " resultsCacheHost={} resultsCacheSsl={} brokerHost={} publicEventTopic={} databaseHost={}"
-                        + " hearingConfirmedIntake={} progressionHost={}",
+        log.info("Effective configuration. enforcement={} resultsHost={} referenceDataHost={} enforcementGatewayHost={}"
+                        + " resultsCacheEnabled={} resultsCacheHost={} resultsCacheSsl={} brokerHost={} publicEventTopic={}"
+                        + " databaseHost={} hearingConfirmedIntake={} progressionHost={}",
+                enforcement.state(),
                 hostOf(results.getResults().getBaseUrl()),
                 hostOf(clients.getReferenceData().getBaseUrl()),
                 hostOf(clients.getEnforcementGateway().getBaseUrl()),

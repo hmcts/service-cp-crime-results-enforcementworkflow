@@ -6,6 +6,7 @@ import com.azure.messaging.servicebus.ServiceBusErrorContext;
 import com.azure.messaging.servicebus.ServiceBusProcessorClient;
 import com.azure.messaging.servicebus.ServiceBusSenderClient;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Profile;
@@ -34,7 +35,9 @@ public class GovUkNotifyServiceBusConfig {
                 .buildClient();
     }
 
+    /** Not created while the umbrella enforcement feature flag is off (feature 008, FR-028): no team email is sent. */
     @Profile("docker")
+    @ConditionalOnProperty(name = EnforcementFlag.PROPERTY, havingValue = "true")
     @Bean(initMethod = "start", destroyMethod = "close")
     public ServiceBusProcessorClient govUkNotifyReplyProcessorClient(final GovUkNotifyProperties properties,
                                                                       final ResultNotificationReplyListener listener) {

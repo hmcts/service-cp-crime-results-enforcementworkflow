@@ -4,6 +4,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.ObjectMapper;
+import uk.gov.hmcts.cp.entity.FailureKind;
 
 import java.util.Optional;
 import java.util.UUID;
@@ -30,6 +31,7 @@ public class DocGeneratorEventListener {
 
     private final ResultNotificationStore store;
     private final ResultNotificationTasks tasks;
+    private final ResultNotificationParker parker;
     private final ObjectMapper objectMapper;
 
     public void handle(final String cppname, final String body) {
@@ -41,12 +43,20 @@ public class DocGeneratorEventListener {
                 .filter(rowId -> store.find(rowId).isPresent());
         id.ifPresent(rowId -> {
             if (CPPNAME_DOCUMENT_AVAILABLE.equals(cppname)) {
-                store.markDocReady(rowId);
-                tasks.queueDispatchEmail(rowId);
-                // FR-020: independent of the email path (FR-010) - queued alongside, not nested inside, dispatch
-                tasks.queueUploadCaseMaterial(rowId);
+                // feature 008 (FR-011): only for a row waiting for its document; a second document never starts a second email.
+                // The row and both jobs are saved together: a failure leaves the row waiting, so the redelivery queues them
+                if (!store.markDocReady(rowId, () -> {
+                    tasks.queueDispatchEmail(rowId);
+                    // FR-020: independent of the email path (FR-010) - queued alongside, not nested inside, dispatch
+                    tasks.queueUploadCaseMaterial(rowId);
+                })) {
+                    log.info("Enforcement result notification {}: document-available ignored, the row no longer waits", rowId);
+                }
             } else if (CPPNAME_GENERATION_FAILED.equals(cppname)) {
-                store.markDocFailed(rowId, event.reason());
+                // feature 008 (FR-023): parked for a restart; the reason text is neither saved nor logged (FR-025)
+                if (!parker.failDocument(rowId, FailureKind.NOT_DELIVERED, ResultNotificationParker.DOC_GENERATION_FAILED)) {
+                    log.info("Enforcement result notification {}: generation-failed ignored, the row no longer waits", rowId);
+                }
             } else {
                 log.warn("Unrecognised systemdocgenerator event {} for {}", cppname, rowId);
             }

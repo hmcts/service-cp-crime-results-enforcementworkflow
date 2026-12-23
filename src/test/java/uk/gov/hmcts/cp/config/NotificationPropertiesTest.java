@@ -8,15 +8,14 @@ import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/** Feature 003 (research R2, R10): the notification allow-list and retry/replay durations. */
+/** Feature 003 (research R2, R10): the notification allow-list and retry durations (feature 008 removed the replay schedule). */
 class NotificationPropertiesTest {
 
     private final NotificationProperties properties = new NotificationProperties();
 
     @Test
-    void defaults_should_be_three_retries_and_five_replays_and_a_closed_endpoint() {
+    void defaults_should_be_three_retries_and_a_closed_endpoint() {
         assertThat(properties.getRetryDurations()).containsExactly(Duration.ofSeconds(10), Duration.ofSeconds(60), Duration.ofSeconds(300));
-        assertThat(properties.getReplaySchedule()).hasSize(5);
         assertThat(properties.isAllowed("5f1a6c2e-0000-4000-8000-00000000fa01")).isFalse();
         assertThat(properties.isDurationsPositive()).isTrue();
     }
@@ -33,7 +32,6 @@ class NotificationPropertiesTest {
     @Test
     void positive_durations_should_be_valid() {
         properties.setRetryDurations(new ArrayList<>(List.of(Duration.ofSeconds(1))));
-        properties.setReplaySchedule(new ArrayList<>(List.of(Duration.ofMinutes(1))));
 
         assertThat(properties.isDurationsPositive()).isTrue();
     }
@@ -43,8 +41,20 @@ class NotificationPropertiesTest {
         properties.setRetryDurations(new ArrayList<>(List.of(Duration.ZERO)));
         assertThat(properties.isDurationsPositive()).isFalse();
 
-        properties.setRetryDurations(new ArrayList<>(List.of(Duration.ofSeconds(1))));
-        properties.setReplaySchedule(new ArrayList<>(List.of(Duration.ofSeconds(-1))));
+        properties.setRetryDurations(new ArrayList<>(List.of(Duration.ofSeconds(1), Duration.ofSeconds(-1))));
+        assertThat(properties.isDurationsPositive()).isFalse();
+    }
+
+    // feature 008 (Q5): Task 2's own back-offs, 5, 10 and 20 s, also positive
+    @Test
+    void publish_retries_should_default_to_5_10_and_20_seconds_and_be_positive() {
+        assertThat(properties.getPublishRetryDurations()).containsExactly(Duration.ofSeconds(5), Duration.ofSeconds(10),
+                Duration.ofSeconds(20));
+
+        properties.setPublishRetryDurations(new ArrayList<>(List.of(Duration.ofSeconds(-5))));
+        assertThat(properties.isDurationsPositive()).isFalse();
+
+        properties.setPublishRetryDurations(new ArrayList<>(List.of(Duration.ZERO)));
         assertThat(properties.isDurationsPositive()).isFalse();
     }
 }

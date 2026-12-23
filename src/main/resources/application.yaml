@@ -56,11 +56,13 @@ cp:
     selector: "CPPNAME LIKE 'public.results%' OR CPPNAME IN ('public.systemdocgenerator.events.document-available', 'public.systemdocgenerator.events.generation-failed')"
     # feature 003 research R12: consumed by cpp-context-hearing-nows; must not start with public.results
     gob-data-event-name: public.enforcementworkflow.enforcement-nows-data-ready
+    # feature 008 (US5, R11): the failure event for held NOWs, also consumed by cpp-context-hearing-nows
+    nows-data-failed-event-name: public.enforcementworkflow.enforcement-nows-data-failed
     # The event carries no _metadata.context.user: hearing-nows then acts as its own context system user (CppEnvelope)
   # Hearing confirmed intake (feature 007): Listing's hearing-confirmed / hearing-updated events, moved as is from the
   # enforcement gateway (active only under the 'docker' profile, on cp.messaging.public-event-topic). It starts with the
-  # workflow's JMS listeners (spring.jms.listener.auto-startup, ARTEMIS_LISTENER_ENABLED). The umbrella enforcement
-  # feature flag that keeps all CCT-1222 enforcement logic off until go-live is planned with feature 008.
+  # workflow's JMS listeners (spring.jms.listener.auto-startup, ARTEMIS_LISTENER_ENABLED), and only while the umbrella
+  # enforcement feature flag cp.enforcement.enabled is on (feature 008, FR-028).
   hearing-confirmed:
     # The intake's own durable subscription on public.event (research R2): the client id plus the subscription name
     # identify it on the broker, and the broker lets only one connection use the client id at a time (one replica). The
@@ -76,12 +78,22 @@ cp:
     http-client:
       connect-timeout-ms: ${HEARING_CONFIRMED_CONNECT_TIMEOUT_MS:10000}
       read-timeout-ms: ${HEARING_CONFIRMED_READ_TIMEOUT_MS:10000}
+    # Feature 008 (research R8, Q5): a confirmation not delivered, or whose Progression / courtroom lookup failed, is
+    # retried after these back-offs, then parked; one left SENDING longer than the threshold (the pod stopped mid-call)
+    # is parked as outcome unknown by the sweeper.
+    retry-durations: ${HEARING_CONFIRMED_RETRY_DURATIONS:5s,10s,20s}
+    stale-sending-threshold: ${HEARING_CONFIRMED_STALE_SENDING_THRESHOLD:PT5M}
+    stale-sending-sweep-interval: ${HEARING_CONFIRMED_STALE_SENDING_SWEEP_INTERVAL:PT1M}
   # Notifications from the results-processing Function App (feature 003, research R2, R10)
   notification:
     # CJSCPPUIDs allowed to notify; empty closes the endpoint
     allowed-system-users: ${NOTIFICATION_ALLOWED_SYSTEM_USERS:}
     retry-durations: ${NOTIFICATION_RETRY_DURATIONS:10s,60s,300s}
-    replay-schedule: ${NOTIFICATION_REPLAY_SCHEDULE:15m,1h,4h,12h,24h}
+    # Task 2, publishing the GOB data event (feature 008, Q5)
+    publish-retry-durations: ${NOTIFICATION_PUBLISH_RETRY_DURATIONS:5s,10s,20s}
+    # Feature 008 (US5, R11): tell hearing-nows when a share is parked, so its held NOWs show FAILED. Turn on only after
+    # hearing-nows subscribes to public.enforcementworkflow.enforcement-nows-data-failed.
+    nows-data-failed-event-enabled: ${NOWS_DATA_FAILED_EVENT_ENABLED:false}
   # Share results for stage 1 (feature 003, contracts/results-data-sources.md)
   results:
     base-url: ${RESULTS_URL:http://localhost:8080}
@@ -106,6 +118,10 @@ cp:
     managed-identity-client-id: ${AZURE_CLIENT_ID:}
   # Enforcement case predicate: same logic as the enforcement gateway (research.md R1)
   enforcement:
+    # Umbrella enforcement feature flag (feature 008, FR-028; ADR-007, Proposed): all CCT-1222 enforcement logic in this
+    # service, off by default. While off: no enforcement JMS listener or Notify reply processor starts, the notification
+    # endpoint answers 503 ENFORCEMENT_DISABLED, and cp-task-manager picks up no job. "true" in STE only until go-live.
+    enabled: ${ENFORCEMENT_ENABLED:false}
     authority-code: ${ENFORCEMENT_AUTHORITY_CODE:GAPGD00}
   # Timeout budget (research.md R20): each hop gives up before its caller. Also backs EnforcementAreaClient's
   # team-inbox lookup (feature 005, FR-003) - enforcement_area is just another endpoint on this same host, not a
@@ -255,6 +271,10 @@ cp:
       FIRST_SHARE: ${RESULT_NOTIFICATION_FIRST_SHARE_TEMPLATE_ID:NCESNotificationForNewResultTemplate}
       AMEND_RESHARE: ${RESULT_NOTIFICATION_AMEND_RESHARE_TEMPLATE_ID:NCESNotificationForAmendAndReshareTemplate}
     retry-durations: ${RESULT_NOTIFICATION_RETRY_DURATIONS:10s,60s,300s}
+    # Feature 008 (R9): a wait for the document service or GOV.UK Notify longer than this is parked by the wait sweeper
+    doc-wait-limit: ${RESULT_NOTIFICATION_DOC_WAIT_LIMIT:PT30M}
+    email-wait-limit: ${RESULT_NOTIFICATION_EMAIL_WAIT_LIMIT:PT30M}
+    wait-sweep-interval: ${RESULT_NOTIFICATION_WAIT_SWEEP_INTERVAL:PT1M}
   # Feature 005: this service's one Blob container (research.md R8) - DefaultAzureCredential/Workload Identity in
   # every real environment; azurite-enabled is local dev/IT only (Azurite has no Azure AD support).
   result-notification-blob:

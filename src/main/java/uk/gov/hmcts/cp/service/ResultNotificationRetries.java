@@ -1,9 +1,9 @@
 package uk.gov.hmcts.cp.service;
 
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 import uk.gov.hmcts.cp.config.ResultNotificationProperties;
+import uk.gov.hmcts.cp.entity.FailureKind;
 import uk.gov.hmcts.cp.taskmanager.domain.ExecutionInfo;
 
 import java.time.Duration;
@@ -19,18 +19,16 @@ import static uk.gov.hmcts.cp.taskmanager.domain.ExecutionStatus.INPROGRESS;
 
 /**
  * Retry handling for feature 005's own task chain (research.md R4, R11): a failing stage is retried with back-off
- * ({@code cp.result-notification.retry-durations}); after the last retry the row is marked final
- * ({@code DOC_FAILED}/{@code EMAIL_FAILED}) and the job ends. Unlike {@link NotificationRetries}, there is no
- * automatic replay schedule: FR-017's "recoverable without resubmitting the hearing" is satisfied by manual
- * re-triggering of the failed step against the existing row id (Clarification 2026-11-24 - automatic retry is
- * explicitly out of scope, deferred to a separate story).
+ * ({@code cp.result-notification.retry-durations}). Since feature 008 (FR-022, research R9), after the last retry the
+ * row's failed state is saved ({@code DOC_FAILED}/{@code EMAIL_FAILED}, kind and code) and the job is <b>parked</b>, not
+ * completed: support restarts it once the cause is fixed, and the restart runs only the failed step and those after it.
  */
-@Slf4j
 @Component
 @RequiredArgsConstructor
 public class ResultNotificationRetries {
 
     private final ResultNotificationProperties properties;
+    private final JobParking parking;
 
     public Optional<List<Long>> retryDurationsInSecs() {
         final List<Long> durations = new ArrayList<>(properties.getRetryDurations().stream().map(Duration::toSeconds).toList());
@@ -38,30 +36,26 @@ public class ResultNotificationRetries {
         return Optional.of(durations);
     }
 
-    /** Retries the stage when attempts remain, otherwise records the final failure via {@code storeFailure}. */
-    public ExecutionInfo retryOrFail(final ExecutionInfo executionInfo, final UUID resultNotificationId, final String error,
+    /**
+     * Retries the stage when attempts remain; otherwise saves the failure via {@code storeFailure} and parks the job
+     * (kind {@code NOT_DELIVERED}, code {@code error}). The job is parked even when the failure cannot be saved (FR-012).
+     */
+    public ExecutionInfo retryOrPark(final ExecutionInfo executionInfo, final UUID id, final String error,
                                      final BiConsumer<UUID, String> storeFailure) {
         final Integer remaining = executionInfo.getRetryAttemptsRemaining();
         final ExecutionInfo next;
         if (remaining != null && remaining > 1) {
             next = executionInfo().from(executionInfo).withExecutionStatus(INPROGRESS).withShouldRetry(true).build();
         } else {
-            recordFailure(resultNotificationId, error, storeFailure);
-            next = completed(executionInfo);
+            next = park(executionInfo, id, FailureKind.NOT_DELIVERED, error, () -> storeFailure.accept(id, error));
         }
         return next;
     }
 
-    // the job ends either way: a failure to record it (database down) leaves the row in its last state for manual
-    // recovery (FR-017) rather than a job that never runs again
-    @SuppressWarnings("PMD.AvoidCatchingGenericException")
-    private void recordFailure(final UUID resultNotificationId, final String error, final BiConsumer<UUID, String> storeFailure) {
-        try {
-            storeFailure.accept(resultNotificationId, error);
-        } catch (RuntimeException e) {
-            log.error("Enforcement result notification {}: failure {} could not be stored ({})", resultNotificationId, error,
-                    e.getClass().getSimpleName());
-        }
+    /** Saves the failure via {@code statusWrite} and parks the job at once, retries or not. */
+    public ExecutionInfo park(final ExecutionInfo executionInfo, final UUID id, final FailureKind kind, final String code,
+                              final Runnable statusWrite) {
+        return parking.parkAfter(statusWrite, executionInfo, EnforcementFlow.RESULT_NOTIFICATION, id, kind, code);
     }
 
     public static ExecutionInfo completed(final ExecutionInfo executionInfo) {

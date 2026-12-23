@@ -1,5 +1,6 @@
 package uk.gov.hmcts.cp.client;
 
+import uk.gov.hmcts.cp.entity.FailureKind;
 import uk.gov.hmcts.cp.openapi.model.HearingResultedResponse;
 
 /** Outcome of one POST to the enforcement gateway. {@code rawResponse} is the gateway body as received, for persistence. */
@@ -9,7 +10,10 @@ public sealed interface GatewayResult {
     record Success(HearingResultedResponse response, String rawResponse, int httpStatus) implements GatewayResult {
     }
 
-    /** {@code httpStatus} is null when no response was received; {@code detail} says whether it was sent at all (R20). */
-    record Failure(Integer httpStatus, String detail) implements GatewayResult {
+    /**
+     * {@code httpStatus} is null when no response was received; {@code detail} says whether it was sent at all (R20);
+     * {@code kind} decides what happens next (feature 008, contracts/gateway-failure-responses.md).
+     */
+    record Failure(Integer httpStatus, String detail, FailureKind kind) implements GatewayResult {
     }
 }

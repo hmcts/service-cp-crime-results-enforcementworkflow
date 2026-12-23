@@ -30,7 +30,7 @@ class DispatchResultNotificationEmailTaskTest {
     private final ResultNotificationStore store = mock(ResultNotificationStore.class);
     private final NotificationStore triggerStore = mock(NotificationStore.class);
     private final GovUkNotifyEmailSender emailSender = mock(GovUkNotifyEmailSender.class);
-    private final ResultNotificationRetries retries = new ResultNotificationRetries(new ResultNotificationProperties());
+    private final ResultNotificationRetries retries = new ResultNotificationRetries(new ResultNotificationProperties(), new JobParking(new io.micrometer.core.instrument.simple.SimpleMeterRegistry()));
     private final DispatchResultNotificationEmailTask task =
             new DispatchResultNotificationEmailTask(store, triggerStore, emailSender, retries);
 
@@ -60,15 +60,55 @@ class DispatchResultNotificationEmailTaskTest {
     }
 
     @Test
-    void send_failure_should_be_retried_then_marked_email_failed_on_the_last_attempt() {
+    // feature 008 (FR-022; tasks T049): parked after the last retry, not completed
+    void send_failure_should_be_retried_then_marked_email_failed_and_parked_on_the_last_attempt() {
         when(store.find(ID)).thenReturn(Optional.of(row(ResultNotificationStatus.DOC_READY)));
         doThrow(new GovUkNotifyUnavailableException("broker down", null)).when(emailSender)
                 .sendEmail(any(), any(), any(), any());
 
         final ExecutionInfo last = task.execute(info(1));
 
-        assertThat(last.getExecutionStatus()).isEqualTo(ExecutionStatus.COMPLETED);
-        verify(store).markEmailFailed(ID, "GovUkNotifyUnavailableException");
+        ParkedAssertions.assertParked(last);
+        // the row was marked before the send, and set back to DOC_READY when the send failed
+        final org.mockito.InOrder order = org.mockito.Mockito.inOrder(store, emailSender);
+        order.verify(store).markEmailRequested(ID);
+        order.verify(emailSender).sendEmail(any(), any(), any(), any());
+        order.verify(store).reopenEmailRequest(ID, ResultNotificationStatus.DOC_READY);
+        order.verify(store).markEmailFailed(ID, "GovUkNotifyUnavailableException", uk.gov.hmcts.cp.entity.FailureKind.NOT_DELIVERED);
+    }
+
+    // feature 008 (FR-011): a status write that fails (an optimistic-lock conflict with the case material task) is
+    // retried before any email is sent - never after one was
+    @Test
+    void a_failed_status_write_should_be_retried_before_sending() {
+        when(store.find(ID)).thenReturn(Optional.of(row(ResultNotificationStatus.DOC_READY)));
+        doThrow(new org.springframework.orm.ObjectOptimisticLockingFailureException("row", ID)).when(store).markEmailRequested(ID);
+
+        assertThat(task.execute(info(2)).isShouldRetry()).isTrue();
+
+        verify(emailSender, never()).sendEmail(any(), any(), any(), any());
+    }
+
+    // feature 008 (FR-022; tasks T049): a restart of a parked email sends it again, once
+    @Test
+    void a_restart_of_a_failed_email_should_send_it_again() {
+        when(store.find(ID)).thenReturn(Optional.of(row(ResultNotificationStatus.EMAIL_FAILED)));
+
+        assertThat(task.execute(info(1)).getExecutionStatus()).isEqualTo(ExecutionStatus.COMPLETED);
+
+        verify(emailSender).sendEmail(ID, NotificationType.FIRST_SHARE, "team@example.gov.uk", "destination-url");
+        verify(store).markEmailRequested(ID);
+    }
+
+    // feature 008 (FR-011): a restart never emails a row that was sent, nor one still waiting for Notify
+    @Test
+    void a_restart_should_never_email_a_sent_or_waiting_row_again() {
+        when(store.find(ID)).thenReturn(Optional.of(row(ResultNotificationStatus.SENT)));
+        task.execute(info(1));
+        when(store.find(ID)).thenReturn(Optional.of(row(ResultNotificationStatus.EMAIL_REQUESTED)));
+        task.execute(info(1));
+
+        verify(emailSender, never()).sendEmail(any(), any(), any(), any());
     }
 
     private static EnforcementResultNotificationEntity row(final ResultNotificationStatus status) {
@@ -87,5 +127,17 @@ class DispatchResultNotificationEmailTaskTest {
                 .withAssignedTaskName(ResultNotificationTasks.DISPATCH_RESULT_NOTIFICATION_EMAIL)
                 .withAssignedTaskStartTime(ZonedDateTime.now()).withExecutionStatus(ExecutionStatus.STARTED)
                 .withRetryAttemptsRemaining(retriesRemaining).build();
+    }
+
+    // feature 008 review: any failure before or at the send sets the row back, so it is retried (never left waiting to be
+    // reported as "outcome unknown" when nothing was sent)
+    @Test
+    void any_send_failure_should_set_the_row_back() {
+        when(store.find(ID)).thenReturn(Optional.of(row(ResultNotificationStatus.DOC_READY)));
+        doThrow(new IllegalArgumentException("no template id")).when(emailSender).sendEmail(any(), any(), any(), any());
+
+        assertThat(task.execute(info(2)).isShouldRetry()).isTrue();
+
+        verify(store).reopenEmailRequest(ID, ResultNotificationStatus.DOC_READY);
     }
 }

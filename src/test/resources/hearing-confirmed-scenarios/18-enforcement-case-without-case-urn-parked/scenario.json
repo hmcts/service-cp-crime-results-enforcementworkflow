@@ -1,0 +1,38 @@
+{
+  "description": "Feature 008 (developer decision 2026-12-22): an enforcement case Progression returns without a caseURN is parked at once as rejected (CASE_URN_MISSING), never sent with a null caseUrn",
+  "event": {
+    "confirmedHearing": {
+      "id": "1ac8a213-2f76-592e-b894-7c3b07a369a1",
+      "courtCentre": {
+        "code": "B01LY00"
+      },
+      "hearingDays": [
+        {
+          "sittingDay": "2026-07-15T09:30:00.000Z"
+        }
+      ],
+      "prosecutionCases": [
+        {
+          "id": "5b1f6c1e-1111-4a2b-9c3d-000000000001"
+        }
+      ]
+    },
+    "sendNotificationToParties": true
+  },
+  "progression": {
+    "5b1f6c1e-1111-4a2b-9c3d-000000000001": {
+      "ouCode": "GAPGD00",
+      "caseUrn": ""
+    }
+  },
+  "expected": {
+    "callbacks": [],
+    "confirmations": {
+      "5b1f6c1e-1111-4a2b-9c3d-000000000001": {
+        "status": "PARKED",
+        "failureKind": "REJECTED",
+        "lastError": "CASE_URN_MISSING"
+      }
+    }
+  }
+}

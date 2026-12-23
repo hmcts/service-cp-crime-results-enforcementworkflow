@@ -2,6 +2,7 @@
   "description": "courtroom has no OU code mapping in Reference Data: courtHearingLocation falls back to the court centre code, as Progression does",
   "event": {
     "confirmedHearing": {
+      "id": "f61f421e-7d62-50d7-b053-6db37173ce3a",
       "courtCentre": {
         "id": "f8254db1-1683-483e-afb3-b87fde5a0a26",
         "code": "B01LY00",

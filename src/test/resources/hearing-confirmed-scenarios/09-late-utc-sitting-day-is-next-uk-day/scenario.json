@@ -2,6 +2,7 @@
   "description": "23:30 UTC in summer is 00:30 the next day in the UK: the UK date is sent",
   "event": {
     "confirmedHearing": {
+      "id": "a9a2f418-ae0f-57cf-b9a2-7439e3a5ee24",
       "courtCentre": {
         "code": "B01LY00"
       },

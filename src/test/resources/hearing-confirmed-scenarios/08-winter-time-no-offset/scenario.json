@@ -2,6 +2,7 @@
   "description": "A winter sitting day (GMT): UK time equals UTC",
   "event": {
     "confirmedHearing": {
+      "id": "a8b9d862-1377-5d13-9035-377c07f79ac8",
       "courtCentre": {
         "code": "B01LY00"
       },

@@ -1,5 +1,7 @@
 package uk.gov.hmcts.cp.integration;
 
+import com.azure.messaging.servicebus.ServiceBusMessage;
+import com.azure.messaging.servicebus.ServiceBusSenderClient;
 import jakarta.jms.TextMessage;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -8,11 +10,16 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jms.core.JmsTemplate;
 import uk.gov.hmcts.cp.entity.CaseMaterialStatus;
 import uk.gov.hmcts.cp.entity.EnforcementResultNotificationEntity;
+import uk.gov.hmcts.cp.entity.FailureKind;
 import uk.gov.hmcts.cp.entity.ResultNotificationStatus;
+import uk.gov.hmcts.cp.service.ResultNotificationParker;
 import uk.gov.hmcts.cp.service.ResultNotificationReplyListener;
+import uk.gov.hmcts.cp.service.ResultNotificationTasks;
+import uk.gov.hmcts.cp.service.ResultNotificationWaitSweeper;
 
 import java.util.UUID;
 
@@ -57,6 +64,19 @@ class ResultNotificationFlowIntegrationTest extends EmbeddedBrokerIntegrationTes
     @Autowired
     private JmsTemplate jmsTemplate;
 
+    @Autowired
+    private JdbcTemplate jdbc;
+
+    @Autowired
+    private ResultNotificationWaitSweeper waitSweeper;
+
+    @Autowired
+    private ServiceBusSenderClient emailSenderClient;
+
+    /** contracts/parked-job.md: one row's parked job, by its result notification id. */
+    private static final String RESTART_PARKED_JOB = "UPDATE jobs SET assigned_task_start_time = now(), worker_id = NULL,"
+            + " worker_lock_time = NULL WHERE job_data::jsonb ->> 'resultNotificationId' = ? AND assigned_task_start_time = '2050-01-01T00:00:00Z'";
+
     @Value("${cp.messaging.public-event-topic}")
     private String publicEventTopic;
 
@@ -87,7 +107,10 @@ class ResultNotificationFlowIntegrationTest extends EmbeddedBrokerIntegrationTes
                 + "\",\"sentTime\":\"2026-05-03T14:35:00Z\"}");
 
         final EnforcementResultNotificationEntity sent = awaitStatus(triggerNotificationId, ResultNotificationStatus.SENT);
-        assertThat(sent.getPurgedAt()).isNotNull();
+        // FR-018, feature 008 review: purged once the email is SENT and the case material attached, by whichever is last
+        await().atMost(PROCESSING_TIMEOUT).until(() -> rowFor(triggerNotificationId).orElseThrow().getPurgedAt() != null);
+        // feature 008 (FR-011): one email, even when the case material task writes the same row at the same time
+        assertThat(emailsTo(sent.getId())).isEqualTo(1);
         // FR-016: every SENT outcome is logged with caseUrn, Division Code, team email, shortCodes, sharing user, timestamp
         assertThat(withoutTempDiagnostics(output.getAll())).contains(sent.getId().toString())
                 .contains("SENT: caseUrn=E005000501", "divisionCode=123", "teamEmail=enforcement-team@example.gov.uk")
@@ -116,31 +139,38 @@ class ResultNotificationFlowIntegrationTest extends EmbeddedBrokerIntegrationTes
         assertThat(sent.getCaseMaterialStatus()).isEqualTo(CaseMaterialStatus.UPLOAD_FAILED);
     }
 
+    // feature 008 (FR-023, design gap 012; tasks T051): parked with a MATCH job, a code only (the reason is not kept)
     @Test
-    void doc_generation_failure_should_end_doc_failed_without_an_email_or_a_purge() {
+    void doc_generation_failure_should_end_doc_failed_and_parked_without_an_email_or_a_purge() {
         final UUID triggerNotificationId = notifyShare(FIXTURE, "result-notif-doc-failed");
         final EnforcementResultNotificationEntity docRequested = awaitStatus(triggerNotificationId, ResultNotificationStatus.DOC_REQUESTED);
 
         publishDocGeneratorEvent(CPPNAME_GENERATION_FAILED, docRequested.getId(), "TEMPLATE_NOT_FOUND");
 
         final EnforcementResultNotificationEntity failed = awaitStatus(triggerNotificationId, ResultNotificationStatus.DOC_FAILED);
-        assertThat(failed.getLastError()).isEqualTo("TEMPLATE_NOT_FOUND");
+        assertThat(failed.getLastError()).isEqualTo(ResultNotificationParker.DOC_GENERATION_FAILED);
+        assertThat(failed.getFailureKind()).isEqualTo(FailureKind.NOT_DELIVERED);
         assertThat(failed.getPurgedAt()).isNull();
+        assertParkedJob(failed.getId(), ResultNotificationTasks.MATCH_RESULT_NOTIFICATION);
     }
 
+    // feature 008 (FR-023, FR-025, design gap 012; tasks T051): parked with a DISPATCH job; Notify's text is not kept
     @Test
-    void email_send_failure_after_acceptance_should_end_email_failed_without_a_purge() {
+    void email_send_failure_after_acceptance_should_end_email_failed_and_parked_without_a_purge(final CapturedOutput output) {
         final UUID triggerNotificationId = notifyShare(FIXTURE, "result-notif-email-failed");
         final EnforcementResultNotificationEntity docRequested = awaitStatus(triggerNotificationId, ResultNotificationStatus.DOC_REQUESTED);
         publishDocGeneratorEvent(CPPNAME_DOCUMENT_AVAILABLE, docRequested.getId(), null);
         awaitStatus(triggerNotificationId, ResultNotificationStatus.EMAIL_REQUESTED);
 
         replyListener.handle("notification-failed", "{\"notificationId\":\"" + docRequested.getId()
-                + "\",\"failedTime\":\"2026-05-03T14:35:00Z\",\"errorMessage\":\"TEMPLATE_RETIRED\"}");
+                + "\",\"failedTime\":\"2026-05-03T14:35:00Z\",\"errorMessage\":\"mailbox someone@example.com full\"}");
 
         final EnforcementResultNotificationEntity failed = awaitStatus(triggerNotificationId, ResultNotificationStatus.EMAIL_FAILED);
-        assertThat(failed.getLastError()).isEqualTo("TEMPLATE_RETIRED");
+        assertThat(failed.getLastError()).isEqualTo(ResultNotificationParker.EMAIL_NOT_DELIVERED);
+        assertThat(failed.getFailureKind()).isEqualTo(FailureKind.NOT_DELIVERED);
         assertThat(failed.getPurgedAt()).isNull();
+        assertParkedJob(failed.getId(), ResultNotificationTasks.DISPATCH_RESULT_NOTIFICATION_EMAIL);
+        assertThat(output.getAll()).doesNotContain("someone@example.com");
     }
 
     // the gateway's own schema validation rejects the command outright, before ever attempting to send - no
@@ -158,9 +188,143 @@ class ResultNotificationFlowIntegrationTest extends EmbeddedBrokerIntegrationTes
         replyListener.handle("notification-validation-failed", "{\"reason\":\"PAYLOAD_VALIDATION_FAILED\","
                 + "\"details\":\"sendToAddress: must be a valid email\",\"originalEventPayload\":\"" + escapedOriginalCommand + "\"}");
 
+        // feature 008 (design gap 012): parked as rejected; the reason and details are not kept
         final EnforcementResultNotificationEntity failed = awaitStatus(triggerNotificationId, ResultNotificationStatus.EMAIL_FAILED);
-        assertThat(failed.getLastError()).isEqualTo("PAYLOAD_VALIDATION_FAILED: sendToAddress: must be a valid email");
+        assertThat(failed.getLastError()).isEqualTo(ResultNotificationParker.EMAIL_REJECTED);
+        assertThat(failed.getFailureKind()).isEqualTo(FailureKind.REJECTED);
         assertThat(failed.getPurgedAt()).isNull();
+        // feature 008 review: a rejected email restarts from MATCH, which reads the inbox again once it is fixed
+        assertParkedJob(failed.getId(), ResultNotificationTasks.MATCH_RESULT_NOTIFICATION);
+    }
+
+    // ---- Feature 008 (US4, FR-022, FR-023; tasks T051): every failed step is parked and a restart completes it ----
+
+    @Test
+    void document_service_down_on_every_retry_should_park_and_a_restart_should_send_one_email(final CapturedOutput output) {
+        STUBS.stubFor(post(urlEqualTo(DOC_GENERATOR_PATH)).willReturn(aResponse().withStatus(503)));
+        final UUID triggerNotificationId = notifyShare(FIXTURE, "result-notif-doc-service-down");
+
+        final EnforcementResultNotificationEntity failed = awaitStatus(triggerNotificationId, ResultNotificationStatus.DOC_FAILED);
+        assertThat(failed.getFailureKind()).isEqualTo(FailureKind.NOT_DELIVERED);
+        assertThat(failed.getLastError()).isEqualTo("DocGenerationUnavailableException");
+        awaitParkedJob(failed.getId(), ResultNotificationTasks.MATCH_RESULT_NOTIFICATION);
+        // FR-029: the PARKED line carries the row id and the task name in its log context
+        assertThat(output.getAll().lines().filter(line -> line.contains("PARKED flow=RESULT_NOTIFICATION")
+                && line.contains(failed.getId().toString())))
+                .anyMatch(line -> line.contains("\"correlationId\":\"" + failed.getId() + "\"")
+                        && line.contains("\"taskName\":\"" + ResultNotificationTasks.MATCH_RESULT_NOTIFICATION + "\""));
+
+        STUBS.stubFor(post(urlEqualTo(DOC_GENERATOR_PATH)).willReturn(aResponse().withStatus(202)));
+        restartAndSend(triggerNotificationId, failed.getId());
+    }
+
+    @Test
+    void document_never_answered_should_be_parked_by_the_wait_sweeper_and_a_restart_should_send_one_email() {
+        final UUID triggerNotificationId = notifyShare(FIXTURE, "result-notif-doc-timeout");
+        final UUID id = awaitStatus(triggerNotificationId, ResultNotificationStatus.DOC_REQUESTED).getId();
+        awaitNoJob(id);
+        waitedSinceAnHourAgo(id);
+
+        waitSweeper.sweep();
+
+        final EnforcementResultNotificationEntity failed = rowFor(triggerNotificationId).orElseThrow();
+        assertThat(failed.getStatus()).isEqualTo(ResultNotificationStatus.DOC_FAILED);
+        assertThat(failed.getFailureKind()).isEqualTo(FailureKind.NOT_DELIVERED);
+        assertThat(failed.getLastError()).isEqualTo(ResultNotificationParker.DOC_TIMEOUT);
+        assertParkedJob(id, ResultNotificationTasks.MATCH_RESULT_NOTIFICATION);
+
+        // a late answer from the document service for the parked row changes nothing: one parked job only
+        publishDocGeneratorEvent(CPPNAME_GENERATION_FAILED, id, "LATE");
+        org.awaitility.Awaitility.await().during(java.time.Duration.ofSeconds(2)).atMost(java.time.Duration.ofSeconds(4))
+                .until(() -> parkedJobs(id) == 1);
+
+        restartAndSend(triggerNotificationId, id);
+    }
+
+    @Test
+    void email_never_answered_should_be_parked_as_outcome_unknown_by_the_wait_sweeper() {
+        final UUID triggerNotificationId = notifyShare(FIXTURE, "result-notif-email-timeout");
+        final UUID id = awaitStatus(triggerNotificationId, ResultNotificationStatus.DOC_REQUESTED).getId();
+        publishDocGeneratorEvent(CPPNAME_DOCUMENT_AVAILABLE, id, null);
+        awaitStatus(triggerNotificationId, ResultNotificationStatus.EMAIL_REQUESTED);
+        awaitNoJob(id);
+        waitedSinceAnHourAgo(id);
+
+        waitSweeper.sweep();
+
+        final EnforcementResultNotificationEntity failed = rowFor(triggerNotificationId).orElseThrow();
+        assertThat(failed.getStatus()).isEqualTo(ResultNotificationStatus.EMAIL_FAILED);
+        assertThat(failed.getFailureKind()).isEqualTo(FailureKind.OUTCOME_UNKNOWN);
+        assertThat(failed.getLastError()).isEqualTo(ResultNotificationParker.EMAIL_OUTCOME_UNKNOWN);
+        assertParkedJob(id, ResultNotificationTasks.DISPATCH_RESULT_NOTIFICATION_EMAIL);
+
+        // Notify did send it after all: a late notification-sent still marks it SENT
+        replyListener.handle("notification-sent", "{\"notificationId\":\"" + id + "\",\"sentTime\":\"2026-05-03T14:35:00Z\"}");
+        assertThat(rowFor(triggerNotificationId).orElseThrow().getStatus()).isEqualTo(ResultNotificationStatus.SENT);
+    }
+
+    @Test
+    void inbox_not_found_should_be_parked_at_once_as_rejected() {
+        STUBS.stubFor(get(urlPathEqualTo("/reference-data-query-api/query/api/rest/enforcement-area/internal/123"))
+                .willReturn(aResponse().withStatus(404)));
+        final UUID triggerNotificationId = notifyShare(FIXTURE, "result-notif-inbox-not-found");
+
+        final EnforcementResultNotificationEntity failed = awaitStatus(triggerNotificationId, ResultNotificationStatus.INBOX_NOT_FOUND);
+        assertThat(failed.getFailureKind()).isEqualTo(FailureKind.REJECTED);
+        assertThat(failed.getLastError()).isEqualTo("INBOX_NOT_FOUND");
+        awaitParkedJob(failed.getId(), ResultNotificationTasks.MATCH_RESULT_NOTIFICATION);
+    }
+
+    /** contracts/parked-job.md: support restarts the row's parked job; the email is then sent exactly once. */
+    private void restartAndSend(final UUID triggerNotificationId, final UUID id) {
+        final int emailsBefore = emailsTo(id);
+        assertThat(jdbc.update(RESTART_PARKED_JOB, id.toString())).isEqualTo(1);
+
+        awaitStatus(triggerNotificationId, ResultNotificationStatus.DOC_REQUESTED);
+        publishDocGeneratorEvent(CPPNAME_DOCUMENT_AVAILABLE, id, null);
+        awaitStatus(triggerNotificationId, ResultNotificationStatus.EMAIL_REQUESTED);
+        replyListener.handle("notification-sent", "{\"notificationId\":\"" + id + "\",\"sentTime\":\"2026-05-03T14:35:00Z\"}");
+
+        final EnforcementResultNotificationEntity sent = awaitStatus(triggerNotificationId, ResultNotificationStatus.SENT);
+        assertThat(sent.getFailureKind()).isNull();
+        assertThat(emailsTo(id)).isEqualTo(emailsBefore + 1);
+        assertThat(parkedJobs(id)).isZero();
+        // job data holds the row id only (FR-025)
+        assertThat(jdbc.queryForList("SELECT job_data FROM jobs WHERE job_data::jsonb ->> 'resultNotificationId' = ?", String.class,
+                id.toString())).allMatch(data -> data.replaceAll("\\s", "").equals("{\"resultNotificationId\":\"" + id + "\"}"));
+    }
+
+    /** The row's step jobs have finished (cp-task-manager removes a completed job), as after a real 30-minute wait. */
+    private void awaitNoJob(final UUID id) {
+        await().atMost(PROCESSING_TIMEOUT).until(() -> jdbc.queryForObject("SELECT count(*) FROM jobs WHERE"
+                + " job_data::jsonb ->> 'resultNotificationId' = ? AND assigned_task_name IN (?, ?)", Integer.class, id.toString(),
+                ResultNotificationTasks.MATCH_RESULT_NOTIFICATION, ResultNotificationTasks.DISPATCH_RESULT_NOTIFICATION_EMAIL) == 0);
+    }
+
+    private void waitedSinceAnHourAgo(final UUID id) {
+        jdbc.update("UPDATE enforcement_result_notification SET waiting_since = now() - interval '1 hour' WHERE id = ?", id);
+    }
+
+    private void assertParkedJob(final UUID id, final String task) {
+        assertThat(jdbc.queryForList("SELECT assigned_task_name FROM jobs WHERE job_data::jsonb ->> 'resultNotificationId' = ?"
+                + " AND assigned_task_start_time = '2050-01-01T00:00:00Z'", String.class, id.toString())).containsExactly(task);
+    }
+
+    private void awaitParkedJob(final UUID id, final String task) {
+        await().atMost(PROCESSING_TIMEOUT).until(() -> parkedJobs(id) == 1);
+        assertParkedJob(id, task);
+    }
+
+    private int parkedJobs(final UUID id) {
+        return jdbc.queryForObject("SELECT count(*) FROM jobs WHERE job_data::jsonb ->> 'resultNotificationId' = ?"
+                + " AND assigned_task_start_time = '2050-01-01T00:00:00Z'", Integer.class, id.toString());
+    }
+
+    private int emailsTo(final UUID id) {
+        return (int) org.mockito.Mockito.mockingDetails(emailSenderClient).getInvocations().stream()
+                .filter(invocation -> "sendMessage".equals(invocation.getMethod().getName()))
+                .map(invocation -> (ServiceBusMessage) invocation.getArgument(0))
+                .filter(message -> id.toString().equals(message.getCorrelationId())).count();
     }
 
     private void publishDocGeneratorEvent(final String cppname, final UUID sourceCorrelationId, final String reason) {

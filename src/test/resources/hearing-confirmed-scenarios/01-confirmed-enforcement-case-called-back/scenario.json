@@ -2,6 +2,7 @@
   "description": "hearing-confirmed for an enforcement case: one callback, sitting day converted from UTC to UK time (BST, +1h)",
   "event": {
     "confirmedHearing": {
+      "id": "156dbe33-9047-5ad4-8778-aa57feebf3ea",
       "courtCentre": {
         "code": "B01LY00"
       },
@@ -32,6 +33,11 @@
         "dateOfHearing": "2026-07-15",
         "timeOfHearing": "10:30"
       }
-    ]
+    ],
+    "confirmations": {
+      "5b1f6c1e-1111-4a2b-9c3d-000000000001": {
+        "status": "SENT"
+      }
+    }
   }
 }

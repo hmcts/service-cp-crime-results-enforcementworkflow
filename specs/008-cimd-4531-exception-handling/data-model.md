@@ -2,15 +2,9 @@
 
 **Feature**: [spec.md](spec.md) | **Research**: [research.md](research.md)
 
-> **On hold (2026-12-17): moving hearing confirmed to the workflow is not part of 008.** By the developer's decision,
-> the hearing-confirmed logic moves from the enforcement gateway to the workflow **as is, with no behaviour change**,
-> in a separate feature first: [`specs/007-hearing-confirmed-to-workflow`](../007-hearing-confirmed-to-workflow/).
-> Feature 007 adds the gateway's `POST /confirmedHearing` forward, the workflow intake behind a flag, and removes the
-> gateway listener and its parts. After 007 is merged in the workflow and the gateway, 008 is regenerated
-> (`/speckit-specify` → `/speckit-plan` → `/speckit-tasks` → `/speckit-analyze`) and delivered in its own PR. Until
-> then, the hearing-confirmed parts of this folder (User Story 3, R8, data-model §4, the `/confirmedHearing` and
-> intake contracts, FR-018/019/027 and their tasks) describe work that 007 takes over; only the exception handling of
-> hearing confirmed (retries, parking, newer wins, Progression errors retried) stays in 008's scope.
+> **Rebased on feature 007 (2026-12-22).** Feature 007 moved hearing confirmed to the workflow as is, with no table of
+> its own ([`specs/007-hearing-confirmed-to-workflow`](../007-hearing-confirmed-to-workflow/)); §4 is the table this
+> feature adds for it. The migration numbers below are still free (the newest is `V1.014`).
 
 All changes go through new Flyway migrations from `V1.015` on; applied migrations are not edited (constitution III).
 Migration numbers follow the delivery order (`V1.015`–`V1.017` MVP, `V1.018` team email, `V1.019` hearing confirmed),
@@ -62,6 +56,8 @@ Invariants:
   - They are deleted in the same transaction that moves it to `NOT_DELIVERED`, or reopens a `FAILED` row on restart.
   - They are inserted again with the move back to `SENDING`.
 - A `SUCCEEDED` row is never reopened.
+- A `MAPPING_FAILED` row (nothing sent) parks its notification at once as `REJECTED` (code: the mapping reason) and
+  is reopened on a restart like a `FAILED` one (developer decision 2026-12-22).
 
 ## 3. `enforcement_notification` (existing, changed)
 
@@ -94,19 +90,25 @@ One row per prosecution case and hearing (FR-018, FR-021).
 | `event_name` | `VARCHAR(80) NOT NULL` | `public.listing.hearing-confirmed` or `…hearing-updated` |
 | `event_created_at` | `TIMESTAMPTZ NOT NULL` | `_metadata.createdAt` of the event this row holds; "newer" means later |
 | `sitting_day` | `TIMESTAMPTZ NOT NULL` | Earliest sitting day of the event |
-| `court_centre_code` | `VARCHAR(7) NOT NULL` | |
+| `court_centre_code` | `VARCHAR(20) NOT NULL` | Widened from 7 by `V1.020` (feature 008 review): a longer code must not block the message |
 | `court_room_id` | `UUID` null | |
 | `case_urn` | `VARCHAR(30)` null | Filled by the task from Progression |
-| `court_hearing_location` | `VARCHAR(7)` null | Filled by the task (room OU code, else centre code) |
+| `court_hearing_location` | `VARCHAR(20)` null (`V1.020`) | Filled by the task (room OU code, else centre code); the contract allows 7, so a longer one is rejected by the gateway and parked |
 | `status` | `VARCHAR(20) NOT NULL` | See below |
 | `failure_kind` | `VARCHAR(20)` null | |
 | `last_error` | `VARCHAR(200)` null | Code only, never free text |
 | `attempt_count` | `INT NOT NULL DEFAULT 0` | |
-| `job_id` | `UUID` null | The `CONFIRM_HEARING` job, so a newer event can restart it |
 | `version` | `BIGINT NOT NULL` | Optimistic lock: guards the newer-wins update |
 | `created_at`, `updated_at` | `TIMESTAMPTZ NOT NULL` | |
 
+`last_error` codes: `CASE_URN_MISSING`, `INTERRUPTED`, a lookup's exception class (`ProgressionUnavailableException`,
+`ReferenceDataUnavailableException`), or `GATEWAY_<kind>[_HTTP_<status>]` for a gateway answer.
+
+Its `CONFIRM_HEARING` job holds `hearingConfirmationId` in its job data; a newer event finds the job by it (no job id
+is returned when a job is created).
+
 Constraint: `UNIQUE (case_id, hearing_id)`. Index: `(status, updated_at)` for the stale sweep.
+Retention: not yet defined (O-6, asked in T010); rows are kept until it is.
 
 ```
 event saved ──► RECEIVED ──► SENDING ──► SENT (final; job completes)
@@ -114,7 +116,8 @@ event saved ──► RECEIVED ──► SENDING ──► SENT (final; job comp
                    │            │ rejected / outcome unknown ─────► PARKED
                    │            └ stale sweep (crash) ────────────► PARKED (OUTCOME_UNKNOWN, INTERRUPTED)
                    ├─ Progression 404 / not GAPGD00 ─► NOT_ENFORCEMENT (final; job completes)
-                   └─ Progression unavailable: retry ─► (last) PARKED
+                   ├─ Progression or courtroom lookup unavailable: retry ─► (last) PARKED
+                   └─ enforcement case without case URN ─► PARKED (REJECTED, CASE_URN_MISSING)
 older or equal event_created_at: dropped (message acknowledged)
 ```
 
@@ -129,24 +132,39 @@ A **newer event** for the same case and hearing always replaces the row's event 
 
 ## 5. `enforcement_result_notification` (existing, feature 005, changed)
 
-Added (`V1.018__add_result_notification_failure_kind.sql`): `failure_kind VARCHAR(20)` null, `last_error VARCHAR(200)`
-null, `waiting_since TIMESTAMPTZ` null (set on entering `DOC_REQUESTED` or `EMAIL_REQUESTED`; read by the wait sweeper).
+Added (`V1.018__add_result_notification_failure_kind.sql`): `failure_kind VARCHAR(20)` null and `waiting_since TIMESTAMPTZ`
+null (set on entering `DOC_REQUESTED` or `EMAIL_REQUESTED`; read by the wait sweeper). `last_error` already exists
+(feature 005, `VARCHAR(255)`, found in implementation 2026-12-22); it now holds a code only.
 
 `ResultNotificationStatus` is unchanged. These states now always come with a parked job:
 
 | State | Kind | Code | How it got there |
 |---|---|---|---|
-| `DOC_FAILED` | `NOT_DELIVERED` | exception class / `DOC_TIMEOUT` | Retries exhausted / wait sweeper (R9) |
-| `EMAIL_FAILED` | `NOT_DELIVERED` / `OUTCOME_UNKNOWN` | exception class / `EMAIL_OUTCOME_UNKNOWN` | Retries exhausted / wait sweeper |
+| `DOC_FAILED` | `NOT_DELIVERED` | exception class / `DOC_TIMEOUT` / `DOC_GENERATION_FAILED` | Retries exhausted / wait sweeper (R9) / document service `generation-failed` reply |
+| `EMAIL_FAILED` | `NOT_DELIVERED` / `OUTCOME_UNKNOWN` | exception class / `EMAIL_OUTCOME_UNKNOWN` / `EMAIL_NOT_DELIVERED` | Retries exhausted / wait sweeper / Notify `notification-failed` reply |
+| `EMAIL_FAILED` | `REJECTED` | `EMAIL_REJECTED` | Notify `notification-validation-failed` reply |
 | `INBOX_NOT_FOUND` | `REJECTED` | `INBOX_NOT_FOUND` | Reference data has no inbox (parked at once) |
-| `REQUESTED` | `NOT_DELIVERED` | `RESOLVE_FAILED` | Resolve retries exhausted |
+| (no row yet) | `NOT_DELIVERED` | `RESOLVE_FAILED` | Resolve retries exhausted; the job is found by `triggerNotificationId` |
+
+A failure **reply** (design gap 012, developer decision 2026-12-22) changes the row only while it waits
+(`DOC_REQUESTED`/`EMAIL_REQUESTED`) and creates a parked job for the step (`MATCH`/`DISPATCH`) in the same transaction;
+a reply's own text (Notify's error message, the validation reason and details, the document service's reason) is
+neither stored nor logged (FR-025). A late `notification-sent` still marks the row `SENT` and drops its parked job. A
+restart runs the step again: `MATCH` from `REQUESTED`, `DOC_FAILED` or `INBOX_NOT_FOUND`, and from `EMAIL_FAILED` with
+kind `REJECTED` (a rejected email gets a parked MATCH job, so its restart reads the inbox again: feature 008 review);
+`DISPATCH` from `DOC_READY` or `EMAIL_FAILED`; `UPLOAD` attaches only, after a failed attach. `document-available` moves
+the row to `DOC_READY` and queues the dispatch and upload jobs in one transaction. The blobs are purged once the email
+is `SENT` and the case material `ATTACHED`, by whichever of the two finishes last (FR-018 still holds: never before the
+email is sent).
 
 ## 6. `jobs` (cp-task-manager, unchanged schema)
 
 A **parked job** is a row with `assigned_task_start_time = '2050-01-01T00:00:00Z'` and
 `retry_attempts_remaining = 1`. `job_data` holds ids only: the notification id, the hearing confirmation id, or the
-result notification id. Restart (runbook):
-`assigned_task_start_time = now()`, `worker_id = NULL`, `worker_lock_time = NULL`.
+result notification id (plus the reason code for `PUBLISH_NOWS_DATA_FAILED`, the failure event's outbox job, R11). Restart (runbook):
+`assigned_task_start_time = now()`, `worker_id = NULL`, `worker_lock_time = NULL`, for the job whose job data holds the
+row id (`notificationId`, `resultNotificationId` or `hearingConfirmationId`): cp-task-manager 1.0.11 gives neither the
+caller nor the task a job id, so a job is always found by its row id (developer decision 2026-12-22).
 
 ## 7. Failure event `public.enforcementworkflow.enforcement-nows-data-failed` (new, phase 5)
 

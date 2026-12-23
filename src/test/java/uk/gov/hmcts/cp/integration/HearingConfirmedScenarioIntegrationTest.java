@@ -9,12 +9,15 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import tools.jackson.databind.JsonNode;
+import uk.gov.hmcts.cp.entity.HearingConfirmationEntity;
+import uk.gov.hmcts.cp.repository.HearingConfirmationRepository;
 import uk.gov.hmcts.cp.support.GatewayContract;
 import uk.gov.hmcts.cp.support.HearingConfirmedScenarios;
 
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.stream.Stream;
 
 import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
@@ -26,6 +29,10 @@ import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
+ * Feature 008: each scenario's hearing has an id (Listing's schema requires it); the confirmations are sent by jobs, so
+ * the callbacks are matched in any order, and a scenario can state the row each case must end in ({@code confirmations}).
+ * Five scenarios have new expectations from this feature's rules (renamed to match): 10, 14, 17, 18 and 21.
+ * <p>
  * Feature 007: runs every folder under {@code src/test/resources/hearing-confirmed-scenarios/} (copied unchanged from
  * the enforcement gateway's {@code scenarios/hearing-confirmed/}) through the workflow's hearing confirmed intake: the
  * event is published on {@code public.event}, Progression and Reference Data answer as the scenario says, and the
@@ -50,6 +57,11 @@ class HearingConfirmedScenarioIntegrationTest extends EmbeddedBrokerIntegrationT
         final Scenario scenario = HearingConfirmedScenarios.read(folder.resolve("scenario.json"), Scenario.class);
         scenario.progression().forEach(HearingConfirmedScenarioIntegrationTest::stubProgression);
         scenario.referenceData().forEach(HearingConfirmedScenarioIntegrationTest::stubCourtroomOuCode);
+        if (scenario.apim().body() != null && scenario.apim().status() / 100 != 2) {
+            // feature 008: a failure answer is the gateway's ErrorResponse, with its code and message
+            assertThat(GatewayContract.errorResponseViolations(scenario.apim().body())).as("stubbed error violates the gateway contract").isEmpty();
+            assertThat(scenario.apim().body()).as("stubbed error has its code and message").contains("\"error\"", "\"message\"");
+        }
         STUBS.stubFor(post(urlEqualTo(CONFIRMED_HEARING_PATH)).atPriority(5)
                 .willReturn(withOptionalBody(aResponse().withStatus(scenario.apim().status()).withFixedDelay(scenario.apim().delayMs()),
                         scenario.apim().body())));
@@ -57,15 +69,36 @@ class HearingConfirmedScenarioIntegrationTest extends EmbeddedBrokerIntegrationT
         publishPublicEvent(scenario.cppName(), scenario.event().toString());
         awaitHearingConfirmedProcessed();
 
+        // feature 008: each case is confirmed by its own job, in parallel: callbacks are matched in any order
         final List<LoggedRequest> callbacks = confirmedHearingCallbacks();
         assertThat(callbacks).as("confirmedHearing callbacks").hasSize(scenario.expected().callbacks().size());
-        for (int i = 0; i < callbacks.size(); i++) {
-            final String body = callbacks.get(i).getBodyAsString();
-            final String expected = scenario.expected().callbacks().get(i).toString();
-            assertThat(equalToJson(expected).match(body).isExactMatch()).as("callback %d: %s", i, body).isTrue();
+        final List<String> unmatched = new java.util.ArrayList<>(scenario.expected().callbacks().stream().map(JsonNode::toString).toList());
+        for (final LoggedRequest callback : callbacks) {
+            final String body = callback.getBodyAsString();
+            final java.util.Optional<String> match = unmatched.stream()
+                    .filter(expected -> equalToJson(expected).match(body).isExactMatch()).findFirst();
+            assertThat(match).as("an expected callback for %s (left: %s)", body, unmatched).isPresent();
+            unmatched.remove(match.get());
             assertThat(GatewayContract.confirmedHearingViolations(body)).as("ConfirmedHearing contract violations").isEmpty();
         }
+        scenario.expected().confirmations().forEach((caseId, expected) -> {
+            final HearingConfirmationEntity row = confirmations.findByCaseIdAndHearingId(UUID.fromString(caseId), hearingIdOf(scenario))
+                    .orElseThrow(() -> new AssertionError("no hearing confirmation for case " + caseId));
+            assertThat(row.getStatus().name()).as("status of case %s", caseId).isEqualTo(expected.status());
+            assertThat(row.getFailureKind() == null ? null : row.getFailureKind().name()).as("failure kind of case %s", caseId)
+                    .isEqualTo(expected.failureKind());
+            assertThat(row.getLastError()).as("code of case %s", caseId).isEqualTo(expected.lastError());
+        });
         scenario.expected().logMustNotContain().forEach(text -> assertThat(output.getAll()).as("log").doesNotContain(text));
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    private HearingConfirmationRepository confirmations;
+
+    private static UUID hearingIdOf(final Scenario scenario) {
+        final JsonNode hearing = scenario.event().has("confirmedHearing") ? scenario.event().get("confirmedHearing")
+                : scenario.event().get("updatedHearing");
+        return UUID.fromString(hearing.path("id").asString());
     }
 
     /** {@code {"ouCode": ..., "caseUrn": ...}} answers 200; {@code {"status": N}} answers with that status. */
@@ -118,11 +151,19 @@ class HearingConfirmedScenarioIntegrationTest extends EmbeddedBrokerIntegrationT
         }
     }
 
-    /** The exact confirmations the gateway must receive, in order (an empty list means none). */
-    private record Expected(List<JsonNode> callbacks, List<String> logMustNotContain) {
+    /**
+     * The exact confirmations the gateway must receive, in any order (an empty list means none); feature 008: the state
+     * each listed case's hearing confirmation row must end in.
+     */
+    private record Expected(List<JsonNode> callbacks, List<String> logMustNotContain, Map<String, Confirmation> confirmations) {
         Expected {
             callbacks = callbacks == null ? List.of() : callbacks;
             logMustNotContain = logMustNotContain == null ? List.of() : logMustNotContain;
+            confirmations = confirmations == null ? Map.of() : confirmations;
         }
+    }
+
+    /** Feature 008: a row's final status, failure kind and code (null when none). */
+    private record Confirmation(String status, String failureKind, String lastError) {
     }
 }
