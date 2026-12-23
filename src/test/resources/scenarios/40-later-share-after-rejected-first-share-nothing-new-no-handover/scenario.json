@@ -1,5 +1,5 @@
 {
-  "description": "Feature 002 FR-018/FR-020: GOB rejects day 1 (502), yet offence 1 counts as sent; day 2 only repeats it: SKIPPED_NOTHING_NEW, GOB not contacted again, and with no GOB data received nothing is handed over",
+  "description": "Feature 002 FR-018/FR-020: GOB rejects day 1 (422, parked: feature 008), yet offence 1 counts as sent; day 2 only repeats it: SKIPPED_NOTHING_NEW, GOB not contacted again, and with no GOB data received nothing is handed over",
   "events": [
     "events/hearing-resulted-day1-offence1-only.json",
     "events/hearing-resulted-day2-offence1-repeated-only.json"
@@ -12,9 +12,9 @@
     "66666666-6666-6666-6666-666666666666": "COLLO"
   },
   "gateway": {
-    "status": 502,
+    "status": 422,
     "body": {
-      "error": "LIBRA_CALL_FAILED",
+      "error": "LIBRA_REJECTED",
       "message": "Libra hearing-result call failed with HTTP 404",
       "details": {
         "libraStatus": 404,
@@ -39,7 +39,7 @@
       "no GOB data to reuse"
     ],
     "notificationStatuses": [
-      "GOB_FAILED",
+      "STORED_FAILURE",
       "NO_GOB_DATA"
     ]
   }

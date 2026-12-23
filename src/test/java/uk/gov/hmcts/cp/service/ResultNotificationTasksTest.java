@@ -22,7 +22,8 @@ class ResultNotificationTasksTest {
     private static final Instant NOW = Instant.parse("2026-11-24T10:00:00Z");
 
     private final ExecutionService executionService = mock(ExecutionService.class);
-    private final ResultNotificationTasks tasks = new ResultNotificationTasks(executionService, Clock.fixed(NOW, ZoneOffset.UTC));
+    private final org.springframework.jdbc.core.JdbcTemplate jdbc = mock(org.springframework.jdbc.core.JdbcTemplate.class);
+    private final ResultNotificationTasks tasks = new ResultNotificationTasks(executionService, Clock.fixed(NOW, ZoneOffset.UTC), jdbc);
 
     @Test
     void resolve_should_queue_with_the_trigger_notification_id() {
@@ -68,5 +69,32 @@ class ResultNotificationTasksTest {
         final ArgumentCaptor<ExecutionInfo> captor = ArgumentCaptor.forClass(ExecutionInfo.class);
         verify(executionService).executeWith(captor.capture());
         return captor.getValue();
+    }
+
+    // feature 008 (R9): a job parked from the start, for a step that failed outside a job
+    @Test
+    void queue_parked_should_start_the_job_on_the_parked_date_with_the_row_id_only() {
+        final UUID id = UUID.randomUUID();
+
+        tasks.queueParked(ResultNotificationTasks.DISPATCH_RESULT_NOTIFICATION_EMAIL, id);
+
+        final ArgumentCaptor<ExecutionInfo> captor = ArgumentCaptor.forClass(ExecutionInfo.class);
+        verify(executionService).executeWith(captor.capture());
+        assertThat(captor.getValue().getAssignedTaskName()).isEqualTo(ResultNotificationTasks.DISPATCH_RESULT_NOTIFICATION_EMAIL);
+        assertThat(captor.getValue().getAssignedTaskStartTime()).isEqualTo(JobParking.PARKED_UNTIL);
+        assertThat(captor.getValue().getJobData().toString()).isEqualTo("{\"resultNotificationId\":\"" + id + "\"}");
+    }
+
+    // feature 008 review: a late notification-sent drops the row's parked MATCH/DISPATCH jobs only
+    @Test
+    void drop_parked_should_delete_only_the_rows_parked_match_and_dispatch_jobs() {
+        final UUID id = UUID.randomUUID();
+
+        tasks.dropParked(id);
+
+        verify(jdbc).update(org.mockito.ArgumentMatchers.startsWith("DELETE FROM jobs"), org.mockito.ArgumentMatchers.eq(id.toString()),
+                org.mockito.ArgumentMatchers.eq(ResultNotificationTasks.MATCH_RESULT_NOTIFICATION),
+                org.mockito.ArgumentMatchers.eq(ResultNotificationTasks.DISPATCH_RESULT_NOTIFICATION_EMAIL),
+                org.mockito.ArgumentMatchers.eq(java.sql.Timestamp.from(JobParking.PARKED_UNTIL.toInstant())));
     }
 }

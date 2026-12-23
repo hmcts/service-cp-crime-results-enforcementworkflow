@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<!-- claude-artifact: created=2026-12-22 project=service-cp-crime-results-enforcementworkflow kind=design-gap -->
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Design Gap: Job Id in Parking and Logs</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#071210; --panel:#0c1c19; --panel-2:#103029; --edge:#1d4038;
+    --txt:#9fc7bd; --txt-hi:#e8fff7; --muted:#7fa59b;
+    --teal:#2fe6b6; --teal-dim:#179e7c; --cyan:#46d6ff; --gold:#ffce5c; --done:#2fe6b6; --rose:#ff6b8a;
+  }
+  *{margin:0;padding:0;box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{background:radial-gradient(1000px 500px at 90% -10%,rgba(47,230,182,.07),transparent),var(--bg);
+    color:var(--txt);font-family:'Manrope',system-ui,sans-serif;font-size:15px;line-height:1.65}
+  .wrap{max-width:960px;margin:0 auto;padding:44px 20px 110px}
+  .mono,code{font-family:'JetBrains Mono',monospace}
+  code{font-size:12.5px;color:var(--txt-hi);background:rgba(70,214,255,.07);padding:1px 5px;border-radius:4px;overflow-wrap:anywhere}
+
+  header{margin-bottom:34px}
+  .kicker{font:700 11px/1.4 'JetBrains Mono',monospace;letter-spacing:3px;text-transform:uppercase;color:var(--teal-dim)}
+  h1{color:var(--txt-hi);font-size:clamp(26px,4.4vw,40px);font-weight:800;letter-spacing:-.5px;margin:12px 0 8px}
+  h2{color:var(--txt-hi);font-size:20px;font-weight:800;margin:38px 0 14px}
+  .sub{color:var(--muted);max-width:70ch}
+  .sub b{color:var(--txt-hi)}
+
+  .overall{margin-top:24px;background:var(--panel);border:1px solid var(--edge);border-radius:12px;padding:16px 20px}
+  .overall .top{display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px;font-size:13px;margin-bottom:10px}
+  .overall .top b{color:var(--txt-hi)}
+  .track{height:10px;border-radius:6px;background:#0a1714;overflow:hidden;border:1px solid var(--edge)}
+  .fill{height:100%;width:0;border-radius:6px;background:linear-gradient(90deg,var(--teal-dim),var(--teal));animation:grow 1.4s ease forwards}
+  @keyframes grow{to{width:var(--w,0%)}}
+
+  .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-top:14px}
+  .stat{background:var(--panel);border:1px solid var(--edge);border-radius:10px;padding:12px 14px}
+  .stat .n{font:800 24px/1.1 'Manrope',sans-serif;color:var(--txt-hi)}
+  .stat .l{font-size:12px;color:var(--muted)}
+
+  .flow{background:var(--panel);border:1px solid var(--edge);border-radius:12px;padding:16px 18px;overflow-x:auto}
+  .flow pre{font:12.5px/1.6 'JetBrains Mono',monospace;color:var(--txt);white-space:pre}
+  .flow .w{color:var(--cyan)} .flow .h{color:var(--teal)} .flow .d{color:var(--gold)}
+
+  .phase{position:relative;padding:0 0 14px 46px;margin-bottom:8px}
+  .phase::before{content:"";position:absolute;left:15px;top:6px;bottom:-8px;width:2px;background:var(--edge)}
+  .phase:last-of-type::before{display:none}
+  .phase>.pin{position:absolute;left:0;top:2px;width:32px;height:32px;border-radius:50%;background:var(--panel-2);
+    border:2px solid var(--teal-dim);display:grid;place-items:center;font:700 13px 'JetBrains Mono',monospace;color:var(--teal);z-index:2}
+  .phase.mvp>.pin{border-color:var(--teal);box-shadow:0 0 0 4px rgba(47,230,182,.15)}
+  .phase .card{background:var(--panel);border:1px solid var(--edge);border-radius:12px;padding:18px 20px;margin-left:4px}
+  .phase.mvp .card{border-color:var(--teal-dim)}
+  .ph-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:6px}
+  .ph-head h3{font-size:17px;color:var(--txt-hi);font-weight:700}
+  .tag{font:600 10.5px/1 'JetBrains Mono',monospace;letter-spacing:.5px;padding:5px 9px;border-radius:20px;border:1px solid currentColor}
+  .tag.t{color:var(--cyan)} .tag.o{color:var(--gold)} .tag.now{color:var(--teal);background:rgba(47,230,182,.1)} .tag.r{color:var(--rose)}
+  .ph-desc{font-size:14px;margin-bottom:12px}
+
+  ul.tasks{list-style:none;margin:6px 0 12px}
+  ul.tasks li{display:flex;align-items:flex-start;gap:10px;padding:5px 0;font-size:14px}
+  ul.tasks .box{width:18px;height:18px;border-radius:5px;border:1.5px solid var(--edge);flex-shrink:0;margin-top:3px}
+  ul.tasks li b{color:var(--txt-hi)}
+  .repo{font:700 10px/1 'JetBrains Mono',monospace;padding:3px 6px;border-radius:4px;margin-right:2px;vertical-align:1px}
+  .repo.w{background:rgba(70,214,255,.15);color:var(--cyan)}
+  .repo.d{background:rgba(255,206,92,.15);color:var(--gold)} .repo.h{background:rgba(47,230,182,.15);color:var(--teal)}
+
+  .milestone{display:inline-flex;align-items:center;gap:8px;margin-top:4px;color:var(--gold);font-size:13px;font-weight:600}
+  .milestone::before{content:"◆";color:var(--gold)}
+
+  table{width:100%;border-collapse:collapse;font-size:13.5px;background:var(--panel);border:1px solid var(--edge);border-radius:12px;overflow:hidden}
+  .tbl{overflow-x:auto;border-radius:12px}
+  th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--edge);vertical-align:top}
+  th{color:var(--txt-hi);font-size:12px;letter-spacing:.5px;text-transform:uppercase;background:var(--panel-2)}
+  tr:last-child td{border-bottom:none}
+  .sev{font:700 11px 'JetBrains Mono',monospace}
+  .sev.m{color:var(--gold)} .sev.ok{color:var(--teal)} .sev.b{color:var(--rose)}
+
+  .gate{background:linear-gradient(135deg,rgba(255,206,92,.08),transparent);border:1px solid #6b5520;border-radius:12px;padding:18px 20px}
+  .gate h3{color:var(--gold);font-size:16px;margin-bottom:8px}
+  .gate li{margin:4px 0 4px 18px;font-size:14px}
+
+  footer{margin-top:44px;padding-top:16px;border-top:1px solid var(--edge);color:var(--muted);
+    font:500 12px 'JetBrains Mono',monospace;letter-spacing:.5px;overflow-wrap:anywhere}
+  @media (max-width:560px){ .phase{padding-left:38px} .phase>.pin{width:28px;height:28px} .phase::before{left:13px} }
+  .note{background:var(--panel);border:1px solid var(--edge);border-left:3px solid var(--rose);border-radius:10px;padding:14px 18px;font-size:14px}
+  .note b{color:var(--txt-hi)}
+
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="kicker">Design gap · feature 008 · Foundational phase (T011, T012, T015) · decision needed</div>
+    <h1>A task cannot see its own job id</h1>
+    <p class="sub">Feature 008 puts the <b>job id</b> in the <code>PARKED</code> log line (contract parked-job.md, R10), in every job run's log context (FR-029, R15), and in the support restart SQL (<code>WHERE job_id = :jobId</code>, ADR-006). cp-task-manager 1.0.11 reads the job id only inside its own executor (<code>Job.getJobId</code>): it passes the task an <code>ExecutionInfo</code> with the job data, task name, start time and attempts, but <b>not the job id</b>, and sets no log context. <code>jobs.job_data</code> is a <code>TEXT</code> column holding JSON.</p>
+  </header>
+
+  <h2>Options</h2>
+  <div class="tbl"><table>
+   <tr><th>Option</th><th>How</th><th>Cost</th><th>Docs to change</th></tr>
+   <tr><td><b>A. Identify by the record id</b> <span class="sev ok">recommended</span></td><td>The <code>PARKED</code> line and the log context carry the flow's record id (already planned as <code>correlationId</code>) and the task name, not a job id. Support restarts by record id: <code>WHERE job_data::jsonb -&gt;&gt; 'notificationId' = :id AND assigned_task_start_time = '2050-01-01'</code> (or <code>resultNotificationId</code>, <code>hearingConfirmationId</code>). One record has at most one job at a time, so this is unique.</td><td>None at run time. Support uses the id it already sees in the flow's table.</td><td>FR-029, R10, R15, contract parked-job (line and SQL), ADR-006 (SQL), quickstart §6, T011, T012, T015</td></tr>
+   <tr><td>B. Look the job id up</td><td>At the start of each run, query <code>jobs</code> for the row being run (task name + record id in <code>job_data</code> + a worker lock) and put its id in the log context and the <code>PARKED</code> line.</td><td>One extra query per job run, on a text-JSON column; one more thing that can fail at the start of every run.</td><td>T015 only (add the lookup)</td></tr>
+   <tr><td>C. Ask for a library change</td><td>cp-task-manager passes the job id to the task (or into the log context).</td><td>Depends on the library's owners and a new release; blocks parking until then.</td><td>Dependency on a new cp-task-manager version</td></tr>
+  </table></div>
+
+  <div class="gate" style="margin-top:26px">
+    <h3>Recommendation</h3>
+    <ul>
+      <li>Option A: no extra query and no new dependency; the record id is what support reads anyway. Option C can still be raised with the library's owners for later.</li>
+      <li>Already done in this phase without waiting: FailureKind, the replay removal (V1.015), failure_kind on notifications (V1.016), the migration test.</li>
+    </ul>
+  </div>
+  <footer>specs/008-cimd-4531-exception-handling · synthetic data only · no commits or pushes by the agent</footer>
+</div>
+</body>
+</html>

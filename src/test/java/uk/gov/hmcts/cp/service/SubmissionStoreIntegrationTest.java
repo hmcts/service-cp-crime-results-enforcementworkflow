@@ -9,6 +9,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
+import uk.gov.hmcts.cp.entity.FailureKind;
 import uk.gov.hmcts.cp.entity.HearingResultSubmissionEntity;
 import uk.gov.hmcts.cp.entity.SubmissionStatus;
 import uk.gov.hmcts.cp.integration.IntegrationTestBase;
@@ -124,7 +125,7 @@ class SubmissionStoreIntegrationTest extends IntegrationTestBase {
         final UUID first = recorded(store.recordSending(ids.key(), "{\"n\":1}", List.of()));
         store.recordSucceeded(first, "{\"nowsDataItems\":{}}", 200);
         final UUID failed = recorded(store.recordSending(new Ids().key(), "{}", List.of()));
-        store.recordFailed(failed, 502, "x");
+        store.recordFailed(failed, 502, "x", FailureKind.OUTCOME_UNKNOWN);
         final UUID second = recorded(store.recordSending(ids.laterShare(), "{\"n\":2}", List.of()));
         store.recordSucceeded(second, "{\"nowsDataItems\":{}}", 200);
 
@@ -160,7 +161,7 @@ class SubmissionStoreIntegrationTest extends IntegrationTestBase {
         final Ids ids = new Ids();
         final UUID id = recorded(store.recordSending(ids.key(), "{}", List.of()));
 
-        store.recordFailed(id, 502, "{\"error\":\"LIBRA_CALL_FAILED\"}");
+        store.recordFailed(id, 502, "{\"error\":\"LIBRA_CALL_FAILED\"}", FailureKind.OUTCOME_UNKNOWN);
 
         final HearingResultSubmissionEntity row = repository.findById(id).orElseThrow();
         assertThat(row.getStatus()).isEqualTo(SubmissionStatus.FAILED);
@@ -275,7 +276,7 @@ class SubmissionStoreIntegrationTest extends IntegrationTestBase {
         final UUID offence = UUID.randomUUID();
         final UUID id = recorded(store.recordSending(ids.key(), "{\"caseUrn\":\"E012345678\"}", List.of(SentItem.offence(offence))));
 
-        store.recordFailed(id, null, "TIMEOUT – outcome at GOB unknown");
+        store.recordFailed(id, null, "TIMEOUT – outcome at GOB unknown", FailureKind.OUTCOME_UNKNOWN);
 
         final HearingResultSubmissionEntity row = repository.findById(id).orElseThrow();
         assertThat(row.getStatus()).isEqualTo(SubmissionStatus.FAILED);
@@ -283,6 +284,157 @@ class SubmissionStoreIntegrationTest extends IntegrationTestBase {
         assertThat(row.getRequestPayload()).contains("E012345678");
         // the offence stays recorded as sent: its outcome at GOB is unknown, so it is never sent again by a later share
         assertThat(sentOffenceRepository.findAll()).singleElement().satisfies(sent -> assertThat(sent.getOffenceId()).isEqualTo(offence));
+    }
+
+    // ---- Feature 008 (CIMD-4635, research R3; tasks T023): a share that was not delivered is really resent ----
+
+    @Test
+    void not_delivered_should_release_the_offences_in_the_same_change() {
+        final Ids ids = new Ids();
+        final UUID id = recorded(store.recordSending(ids.key(), "{}", List.of(SentItem.offence(UUID.randomUUID()))));
+
+        store.markNotDelivered(id, 503, "error=LIBRA_NOT_DELIVERED; libraStatus=503; errorCode=");
+
+        assertThat(repository.findById(id)).get().satisfies(row -> {
+            assertThat(row.getStatus()).isEqualTo(SubmissionStatus.NOT_DELIVERED);
+            assertThat(row.getFailureKind()).isEqualTo(FailureKind.NOT_DELIVERED);
+            assertThat(row.getHttpStatus()).isEqualTo(503);
+        });
+        assertThat(sentOffenceRepository.findAll()).isEmpty();
+    }
+
+    @Test
+    void the_next_attempt_should_reuse_the_not_delivered_row_and_record_its_offences_again() {
+        final Ids ids = new Ids();
+        final UUID offence = UUID.randomUUID();
+        final UUID id = recorded(store.recordSending(ids.key(), "{\"attempt\":1}", List.of(SentItem.offence(offence))));
+        store.markNotDelivered(id, 503, "x");
+
+        final UUID again = recorded(store.recordSending(ids.key(), "{\"attempt\":2}", List.of(SentItem.offence(offence))));
+
+        assertThat(again).isEqualTo(id);
+        assertThat(repository.findAll()).singleElement().satisfies(row -> {
+            assertThat(row.getStatus()).isEqualTo(SubmissionStatus.SENDING);
+            assertThat(row.getAttemptCount()).isEqualTo(2);
+            assertThat(row.getRequestPayload()).contains("\"attempt\": 2");
+            assertThat(row.getFailureKind()).isNull();
+            assertThat(row.getHttpStatus()).isNull();
+            assertThat(row.getErrorDetail()).isNull();
+        });
+        assertThat(sentOffenceRepository.findAll()).singleElement().satisfies(sent -> {
+            assertThat(sent.getOffenceId()).isEqualTo(offence);
+            assertThat(sent.getSubmissionId()).isEqualTo(id);
+        });
+    }
+
+    @Test
+    void a_succeeded_or_failed_row_should_never_be_reused() {
+        final Ids succeeded = new Ids();
+        final Ids failed = new Ids();
+        insert(succeeded, SubmissionStatus.SUCCEEDED, Instant.now());
+        insert(failed, SubmissionStatus.FAILED, Instant.now());
+
+        assertThat(store.recordSending(succeeded.key(), "{}", List.of(SentItem.offence(UUID.randomUUID()))))
+                .isInstanceOf(SendingRecord.AlreadyRecorded.class);
+        assertThat(store.recordSending(failed.key(), "{}", List.of(SentItem.offence(UUID.randomUUID()))))
+                .isInstanceOf(SendingRecord.AlreadyRecorded.class);
+        assertThat(repository.count()).isEqualTo(2);
+    }
+
+    // another share sent one of the offences meanwhile: the row stays NOT_DELIVERED and nothing is recorded
+    @Test
+    void reuse_should_record_nothing_when_another_share_sent_an_offence_meanwhile() {
+        final Ids ids = new Ids();
+        final UUID offence = UUID.randomUUID();
+        final UUID id = recorded(store.recordSending(ids.key(), "{}", List.of(SentItem.offence(offence))));
+        store.markNotDelivered(id, 503, "x");
+        recorded(store.recordSending(ids.laterShare(), "{}", List.of(SentItem.offence(offence))));
+
+        assertThat(store.recordSending(ids.key(), "{}", List.of(SentItem.offence(offence))))
+                .isInstanceOf(SendingRecord.ItemsAlreadySent.class);
+        assertThat(repository.findById(id)).get().satisfies(row -> {
+            assertThat(row.getStatus()).isEqualTo(SubmissionStatus.NOT_DELIVERED);
+            assertThat(row.getAttemptCount()).isEqualTo(1);
+        });
+    }
+
+    // FR-003 / FR-006: reference data unavailable before the call: NOT_DELIVERED, no payload, nothing recorded as sent
+    @Test
+    void record_not_delivered_should_keep_one_row_and_a_later_outcome_should_take_it_over() {
+        final Ids ids = new Ids();
+        store.recordNotDelivered(ids.key(), "reference data unavailable (ResourceAccessException)");
+        store.recordNotDelivered(ids.key(), "reference data unavailable (ResourceAccessException)");
+
+        // each attempt that was not delivered counts on the same row
+        assertThat(repository.findAll()).singleElement().satisfies(row -> {
+            assertThat(row.getStatus()).isEqualTo(SubmissionStatus.NOT_DELIVERED);
+            assertThat(row.getFailureKind()).isEqualTo(FailureKind.NOT_DELIVERED);
+            assertThat(row.getRequestPayload()).isNull();
+            assertThat(row.getAttemptCount()).isEqualTo(2);
+        });
+
+        // the retry finds nothing new to send: the same row takes that outcome, and its id is returned
+        assertThat(store.recordSkippedNothingNew(ids.key(), "nothing new")).isPresent();
+        assertThat(repository.findAll()).singleElement().satisfies(row -> {
+            assertThat(row.getStatus()).isEqualTo(SubmissionStatus.SKIPPED_NOTHING_NEW);
+            assertThat(row.getFailureKind()).isNull();
+            assertThat(row.getAttemptCount()).isEqualTo(3);
+        });
+        assertThat(sentOffenceRepository.findAll()).isEmpty();
+    }
+
+    @Test
+    void a_failed_send_should_record_its_failure_kind() {
+        final Ids ids = new Ids();
+        final UUID id = recorded(store.recordSending(ids.key(), "{}", List.of(SentItem.offence(UUID.randomUUID()))));
+
+        store.recordFailed(id, 422, "error=LIBRA_REJECTED; libraStatus=422; errorCode=E422", FailureKind.REJECTED);
+
+        assertThat(repository.findById(id)).get().satisfies(row -> {
+            assertThat(row.getStatus()).isEqualTo(SubmissionStatus.FAILED);
+            assertThat(row.getFailureKind()).isEqualTo(FailureKind.REJECTED);
+        });
+        // rejected: the offences stay recorded (never resent automatically)
+        assertThat(sentOffenceRepository.findAll()).hasSize(1);
+    }
+
+    // ---- Feature 008 (R4; tasks T037): a restart by support reopens failed submissions, never a succeeded one ----
+
+    @Test
+    void a_restart_should_reopen_a_failed_submission_and_release_its_offences() {
+        final Ids ids = new Ids();
+        final UUID id = recorded(store.recordSending(ids.key(), "{}", List.of(SentItem.offence(UUID.randomUUID()))));
+        store.recordFailed(id, null, "TIMEOUT – outcome at GOB unknown", FailureKind.OUTCOME_UNKNOWN);
+
+        assertThat(store.reopenForRestart(ids.correlation)).isEqualTo(1);
+
+        assertThat(repository.findById(id)).get().satisfies(row -> assertThat(row.getStatus()).isEqualTo(SubmissionStatus.NOT_DELIVERED));
+        assertThat(sentOffenceRepository.findAll()).isEmpty();
+        // the next attempt reuses the row, as for a share that was not delivered
+        assertThat(recorded(store.recordSending(ids.key(), "{}", List.of(SentItem.offence(UUID.randomUUID()))))).isEqualTo(id);
+    }
+
+    @Test
+    void a_restart_should_reopen_a_mapping_failure() {
+        final Ids ids = new Ids();
+        store.recordMappingFailed(ids.key(), MappingFailureReason.ADDRESS1_MISSING, "x");
+
+        assertThat(store.reopenForRestart(ids.correlation)).isEqualTo(1);
+
+        assertThat(repository.findAll()).singleElement().satisfies(row -> assertThat(row.getStatus()).isEqualTo(SubmissionStatus.NOT_DELIVERED));
+    }
+
+    @Test
+    void a_restart_should_never_reopen_a_succeeded_submission_or_another_share() {
+        final Ids succeeded = new Ids();
+        final Ids other = new Ids();
+        insert(succeeded, SubmissionStatus.SUCCEEDED, Instant.now());
+        insert(other, SubmissionStatus.FAILED, Instant.now());
+
+        assertThat(store.reopenForRestart(succeeded.correlation)).isZero();
+
+        assertThat(repository.findAll()).extracting(HearingResultSubmissionEntity::getStatus)
+                .containsExactlyInAnyOrder(SubmissionStatus.SUCCEEDED, SubmissionStatus.FAILED);
     }
 
     @Test
@@ -345,19 +497,6 @@ class SubmissionStoreIntegrationTest extends IntegrationTestBase {
         store.markInterrupted(id);
 
         assertThat(repository.findById(id).orElseThrow().getStatus()).isEqualTo(SubmissionStatus.SUCCEEDED);
-    }
-
-    @Test
-    void record_not_sent_should_insert_failed_row_with_reason_and_no_payload() {
-        final Ids ids = new Ids();
-
-        store.recordNotSent(ids.key(), "reference data unavailable (X)");
-
-        assertThat(repository.findAll()).singleElement().satisfies(row -> {
-            assertThat(row.getStatus()).isEqualTo(SubmissionStatus.FAILED);
-            assertThat(row.getRequestPayload()).isNull();
-            assertThat(row.getErrorDetail()).isEqualTo("NOT_SENT – reference data unavailable (X)");
-        });
     }
 
     @Test

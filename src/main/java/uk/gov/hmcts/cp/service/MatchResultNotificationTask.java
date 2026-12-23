@@ -11,17 +11,20 @@ import uk.gov.hmcts.cp.client.TeamInbox;
 import uk.gov.hmcts.cp.config.ResultNotificationProperties;
 import uk.gov.hmcts.cp.entity.Area;
 import uk.gov.hmcts.cp.entity.EnforcementResultNotificationEntity;
+import uk.gov.hmcts.cp.entity.FailureKind;
 import uk.gov.hmcts.cp.entity.NotificationType;
 import uk.gov.hmcts.cp.entity.ResultNotificationStatus;
-import uk.gov.hmcts.cp.event.HearingResultedEvent;
 import uk.gov.hmcts.cp.event.HearingResultedEvent.Defendant;
+import uk.gov.hmcts.cp.event.HearingResultedEvent;
 import uk.gov.hmcts.cp.taskmanager.domain.ExecutionInfo;
 import uk.gov.hmcts.cp.taskmanager.service.task.ExecutableTask;
 import uk.gov.hmcts.cp.taskmanager.service.task.Task;
 
 import java.time.Instant;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 import static uk.gov.hmcts.cp.service.ResultNotificationTasks.MATCH_RESULT_NOTIFICATION;
@@ -42,6 +45,13 @@ public class MatchResultNotificationTask implements ExecutableTask {
 
     private static final String ORIGINATING_SOURCE = "service-cp-crime-results-enforcementworkflow";
 
+    /**
+     * The states a match runs from: a new row, and (feature 008, FR-022) a row whose document step was parked - a restart
+     * by support requests the document again, which is safe (R9).
+     */
+    private static final Set<ResultNotificationStatus> MATCHABLE = EnumSet.of(ResultNotificationStatus.REQUESTED,
+            ResultNotificationStatus.DOC_FAILED, ResultNotificationStatus.INBOX_NOT_FOUND);
+
     private final ResultNotificationStore store;
     private final NotificationStore triggerStore;
     private final HearingResultsSource resultsSource;
@@ -55,16 +65,23 @@ public class MatchResultNotificationTask implements ExecutableTask {
     private final ResultNotificationProperties properties;
     private final ResultNotificationRetries retries;
 
+    /** Runs in the job's log context (feature 008, FR-029): its record id and task name in the MDC. */
     @Override
-    @SuppressWarnings("PMD.AvoidCatchingGenericException")
     public ExecutionInfo execute(final ExecutionInfo executionInfo) {
+        try (JobLogContext _ = JobLogContext.forJob(executionInfo)) {
+            return runTask(executionInfo);
+        }
+    }
+
+    @SuppressWarnings("PMD.AvoidCatchingGenericException")
+    private ExecutionInfo runTask(final ExecutionInfo executionInfo) {
         final UUID id = resultNotificationIdOf(executionInfo.getJobData());
         ExecutionInfo next;
         try {
             next = match(executionInfo, id);
         } catch (RuntimeException e) {
             log.error("Enforcement result notification {} match failed ({})", id, e.getClass().getSimpleName());
-            next = retries.retryOrFail(executionInfo, id, e.getClass().getSimpleName(), this::markDocFailed);
+            next = retries.retryOrPark(executionInfo, id, e.getClass().getSimpleName(), this::markDocFailed);
         }
         return next;
     }
@@ -72,7 +89,7 @@ public class MatchResultNotificationTask implements ExecutableTask {
     // FR-016: DOC_FAILED is also a notification outcome that must be logged with caseUrn, Division Code, team
     // email, shortCodes and the sharing user's identifier - whichever of these this row had already resolved
     private void markDocFailed(final UUID id, final String error) {
-        store.markDocFailed(id, error);
+        store.markDocFailed(id, error, FailureKind.NOT_DELIVERED);
         store.find(id).ifPresent(row -> log.info("Enforcement result notification {} DOC_FAILED: caseUrn={}, divisionCode={}, "
                 + "area={}, teamEmail={}, resultShortCodes={}, sharingUser={}, error={}, at={}", id, row.getCaseUrn(),
                 row.getDivisionCode(), row.getArea(), row.getTeamEmail(), row.getResultShortCodes(), callerOf(row), error, Instant.now()));
@@ -86,7 +103,7 @@ public class MatchResultNotificationTask implements ExecutableTask {
     private ExecutionInfo match(final ExecutionInfo executionInfo, final UUID id) {
         final Optional<EnforcementResultNotificationEntity> row = store.find(id);
         final ExecutionInfo next;
-        if (row.isEmpty() || row.get().getStatus() != ResultNotificationStatus.REQUESTED) {
+        if (row.isEmpty() || !isMatchable(row.get())) {
             log.info("Enforcement result notification {}: nothing to match ({})", id,
                     row.map(EnforcementResultNotificationEntity::getStatus).orElse(null));
             next = ResultNotificationRetries.completed(executionInfo);
@@ -94,7 +111,7 @@ public class MatchResultNotificationTask implements ExecutableTask {
             final Optional<HearingResultedEvent> event = resultsSource.sharedResults(row.get().getHearingId(),
                     row.get().getHearingDate(), row.get().getNotificationType() == NotificationType.AMEND_RESHARE);
             next = event.isEmpty()
-                    ? retries.retryOrFail(executionInfo, id, "RESULTS_NOT_READY", this::markDocFailed)
+                    ? retries.retryOrPark(executionInfo, id, "RESULTS_NOT_READY", this::markDocFailed)
                     : matchAgainstEvent(executionInfo, row.get(), event.get());
         }
         return next;
@@ -152,10 +169,13 @@ public class MatchResultNotificationTask implements ExecutableTask {
         final Optional<TeamInbox> inbox = enforcementAreaClient.findTeamInbox(divisionCode.asInt());
         final ExecutionInfo next;
         if (inbox.isEmpty()) {
-            store.markInboxNotFound(row.getId(), divisionCode.value(), area);
-            log.info("Enforcement result notification {} INBOX_NOT_FOUND: caseUrn={}, divisionCode={}, area={}, "
-                    + "sharingUser={}, at={}", row.getId(), row.getCaseUrn(), divisionCode.value(), area, callerOf(row), Instant.now());
-            next = ResultNotificationRetries.completed(executionInfo);
+            // feature 008 (R9): parked at once as rejected - the inbox has to be added in reference data first
+            next = retries.park(executionInfo, row.getId(), FailureKind.REJECTED, ResultNotificationStore.INBOX_NOT_FOUND, () -> {
+                store.markInboxNotFound(row.getId(), divisionCode.value(), area);
+                log.info("Enforcement result notification {} INBOX_NOT_FOUND: caseUrn={}, divisionCode={}, area={}, "
+                        + "sharingUser={}, at={}", row.getId(), row.getCaseUrn(), divisionCode.value(), area, callerOf(row),
+                        Instant.now());
+            });
         } else {
             dispatchDocumentGeneration(row, defendant, resolved, divisionCode, area, inbox.get());
             next = ResultNotificationRetries.completed(executionInfo);
@@ -180,9 +200,22 @@ public class MatchResultNotificationTask implements ExecutableTask {
         final String destinationFileUri = blobClient.destinationUrl(row.getId());
         store.markDocRequested(row.getId(), divisionCode.value(), area, inbox.teamEmail(), currentShortCodesJson,
                 payloadFileUri, destinationFileUri);
-        docGeneratorClient.generateDocument(new GenerateDocumentCommand(
-                properties.getDocmosisTemplateIds().get(row.getNotificationType()), GenerateDocumentCommand.CONVERSION_FORMAT_PDF,
-                Instant.now(), payloadFileUri, destinationFileUri, ORIGINATING_SOURCE, row.getId()));
+        try {
+            docGeneratorClient.generateDocument(new GenerateDocumentCommand(
+                    properties.getDocmosisTemplateIds().get(row.getNotificationType()), GenerateDocumentCommand.CONVERSION_FORMAT_PDF,
+                    Instant.now(), payloadFileUri, destinationFileUri, ORIGINATING_SOURCE, row.getId()));
+        } catch (@SuppressWarnings("PMD.AvoidCatchingGenericException") RuntimeException e) {
+            // feature 008 (FR-022): the retry requests the document again instead of waiting for an answer that may never
+            // come (any failure here: the client wraps every call failure, anything else failed before sending)
+            store.reopenDocRequest(row.getId());
+            throw e;
+        }
+    }
+
+    /** MATCHABLE, or an email Notify rejected (parked with a MATCH job: the inbox is read again on its restart). */
+    private static boolean isMatchable(final EnforcementResultNotificationEntity row) {
+        return MATCHABLE.contains(row.getStatus())
+                || row.getStatus() == ResultNotificationStatus.EMAIL_FAILED && row.getFailureKind() == FailureKind.REJECTED;
     }
 
     private String callerOf(final EnforcementResultNotificationEntity row) {

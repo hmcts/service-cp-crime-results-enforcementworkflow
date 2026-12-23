@@ -39,7 +39,7 @@ class ResolveResultNotificationTaskTest {
     private final ResultNotificationStore store = mock(ResultNotificationStore.class);
     private final ResultNotificationTasks tasks = mock(ResultNotificationTasks.class);
     private final ResultNotificationProperties properties = new ResultNotificationProperties();
-    private final ResultNotificationRetries retries = new ResultNotificationRetries(properties);
+    private final ResultNotificationRetries retries = new ResultNotificationRetries(properties, new JobParking(new io.micrometer.core.instrument.simple.SimpleMeterRegistry()));
     private final ResolveResultNotificationTask task = new ResolveResultNotificationTask(notificationStore, resultsSource,
             caseSelector, store, tasks, retries, properties);
 
@@ -63,11 +63,12 @@ class ResolveResultNotificationTaskTest {
     }
 
     @Test
-    void results_still_not_ready_on_the_last_attempt_should_complete_without_a_row() {
+    // feature 008 (R9; tasks T049): parked with code RESOLVE_FAILED, found by its trigger notification id
+    void results_still_not_ready_on_the_last_attempt_should_park_without_a_row() {
         when(notificationStore.find(TRIGGER_ID)).thenReturn(Optional.of(trigger(false)));
         when(resultsSource.sharedResults(HEARING_ID, DAY, false)).thenReturn(Optional.empty());
 
-        assertThat(task.execute(info(1)).getExecutionStatus()).isEqualTo(ExecutionStatus.COMPLETED);
+        ParkedAssertions.assertParked(task.execute(info(1)));
         verify(store, never()).createRequested(any(), any(), any(), any(), any(), any(), any(), any(), any());
     }
 
@@ -137,6 +138,13 @@ class ResolveResultNotificationTaskTest {
         task.execute(info(3));
 
         verify(tasks, never()).queueMatch(any());
+    }
+
+    @Test
+    void unexpected_failure_on_the_last_attempt_should_park() {
+        when(notificationStore.find(TRIGGER_ID)).thenThrow(new IllegalStateException("database down"));
+
+        ParkedAssertions.assertParked(task.execute(info(1)));
     }
 
     @Test

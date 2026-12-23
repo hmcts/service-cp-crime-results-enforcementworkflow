@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<!-- claude-artifact: created=2026-12-22 project=service-cp-crime-results-enforcementworkflow kind=design-gap -->
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Design Gap: Team Email Reply Failures</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#071210; --panel:#0c1c19; --panel-2:#103029; --edge:#1d4038;
+    --txt:#9fc7bd; --txt-hi:#e8fff7; --muted:#7fa59b;
+    --teal:#2fe6b6; --teal-dim:#179e7c; --cyan:#46d6ff; --gold:#ffce5c; --done:#2fe6b6; --rose:#ff6b8a;
+  }
+  *{margin:0;padding:0;box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{background:radial-gradient(1000px 500px at 90% -10%,rgba(47,230,182,.07),transparent),var(--bg);
+    color:var(--txt);font-family:'Manrope',system-ui,sans-serif;font-size:15px;line-height:1.65}
+  .wrap{max-width:960px;margin:0 auto;padding:44px 20px 110px}
+  .mono,code{font-family:'JetBrains Mono',monospace}
+  code{font-size:12.5px;color:var(--txt-hi);background:rgba(70,214,255,.07);padding:1px 5px;border-radius:4px;overflow-wrap:anywhere}
+
+  header{margin-bottom:34px}
+  .kicker{font:700 11px/1.4 'JetBrains Mono',monospace;letter-spacing:3px;text-transform:uppercase;color:var(--teal-dim)}
+  h1{color:var(--txt-hi);font-size:clamp(26px,4.4vw,40px);font-weight:800;letter-spacing:-.5px;margin:12px 0 8px}
+  h2{color:var(--txt-hi);font-size:20px;font-weight:800;margin:38px 0 14px}
+  .sub{color:var(--muted);max-width:70ch}
+  .sub b{color:var(--txt-hi)}
+
+  .overall{margin-top:24px;background:var(--panel);border:1px solid var(--edge);border-radius:12px;padding:16px 20px}
+  .overall .top{display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px;font-size:13px;margin-bottom:10px}
+  .overall .top b{color:var(--txt-hi)}
+  .track{height:10px;border-radius:6px;background:#0a1714;overflow:hidden;border:1px solid var(--edge)}
+  .fill{height:100%;width:0;border-radius:6px;background:linear-gradient(90deg,var(--teal-dim),var(--teal));animation:grow 1.4s ease forwards}
+  @keyframes grow{to{width:var(--w,0%)}}
+
+  .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-top:14px}
+  .stat{background:var(--panel);border:1px solid var(--edge);border-radius:10px;padding:12px 14px}
+  .stat .n{font:800 24px/1.1 'Manrope',sans-serif;color:var(--txt-hi)}
+  .stat .l{font-size:12px;color:var(--muted)}
+
+  .flow{background:var(--panel);border:1px solid var(--edge);border-radius:12px;padding:16px 18px;overflow-x:auto}
+  .flow pre{font:12.5px/1.6 'JetBrains Mono',monospace;color:var(--txt);white-space:pre}
+  .flow .w{color:var(--cyan)} .flow .h{color:var(--teal)} .flow .d{color:var(--gold)}
+
+  .phase{position:relative;padding:0 0 14px 46px;margin-bottom:8px}
+  .phase::before{content:"";position:absolute;left:15px;top:6px;bottom:-8px;width:2px;background:var(--edge)}
+  .phase:last-of-type::before{display:none}
+  .phase>.pin{position:absolute;left:0;top:2px;width:32px;height:32px;border-radius:50%;background:var(--panel-2);
+    border:2px solid var(--teal-dim);display:grid;place-items:center;font:700 13px 'JetBrains Mono',monospace;color:var(--teal);z-index:2}
+  .phase.mvp>.pin{border-color:var(--teal);box-shadow:0 0 0 4px rgba(47,230,182,.15)}
+  .phase .card{background:var(--panel);border:1px solid var(--edge);border-radius:12px;padding:18px 20px;margin-left:4px}
+  .phase.mvp .card{border-color:var(--teal-dim)}
+  .ph-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:6px}
+  .ph-head h3{font-size:17px;color:var(--txt-hi);font-weight:700}
+  .tag{font:600 10.5px/1 'JetBrains Mono',monospace;letter-spacing:.5px;padding:5px 9px;border-radius:20px;border:1px solid currentColor}
+  .tag.t{color:var(--cyan)} .tag.o{color:var(--gold)} .tag.now{color:var(--teal);background:rgba(47,230,182,.1)} .tag.r{color:var(--rose)}
+  .ph-desc{font-size:14px;margin-bottom:12px}
+
+  ul.tasks{list-style:none;margin:6px 0 12px}
+  ul.tasks li{display:flex;align-items:flex-start;gap:10px;padding:5px 0;font-size:14px}
+  ul.tasks .box{width:18px;height:18px;border-radius:5px;border:1.5px solid var(--edge);flex-shrink:0;margin-top:3px}
+  ul.tasks li b{color:var(--txt-hi)}
+  .repo{font:700 10px/1 'JetBrains Mono',monospace;padding:3px 6px;border-radius:4px;margin-right:2px;vertical-align:1px}
+  .repo.w{background:rgba(70,214,255,.15);color:var(--cyan)}
+  .repo.d{background:rgba(255,206,92,.15);color:var(--gold)} .repo.h{background:rgba(47,230,182,.15);color:var(--teal)}
+
+  .milestone{display:inline-flex;align-items:center;gap:8px;margin-top:4px;color:var(--gold);font-size:13px;font-weight:600}
+  .milestone::before{content:"◆";color:var(--gold)}
+
+  table{width:100%;border-collapse:collapse;font-size:13.5px;background:var(--panel);border:1px solid var(--edge);border-radius:12px;overflow:hidden}
+  .tbl{overflow-x:auto;border-radius:12px}
+  th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--edge);vertical-align:top}
+  th{color:var(--txt-hi);font-size:12px;letter-spacing:.5px;text-transform:uppercase;background:var(--panel-2)}
+  tr:last-child td{border-bottom:none}
+  .sev{font:700 11px 'JetBrains Mono',monospace}
+  .sev.m{color:var(--gold)} .sev.ok{color:var(--teal)} .sev.b{color:var(--rose)}
+
+  .gate{background:linear-gradient(135deg,rgba(255,206,92,.08),transparent);border:1px solid #6b5520;border-radius:12px;padding:18px 20px}
+  .gate h3{color:var(--gold);font-size:16px;margin-bottom:8px}
+  .gate li{margin:4px 0 4px 18px;font-size:14px}
+
+  footer{margin-top:44px;padding-top:16px;border-top:1px solid var(--edge);color:var(--muted);
+    font:500 12px 'JetBrains Mono',monospace;letter-spacing:.5px;overflow-wrap:anywhere}
+  @media (max-width:560px){ .phase{padding-left:38px} .phase>.pin{width:28px;height:28px} .phase::before{left:13px} }
+  .note{background:var(--panel);border:1px solid var(--edge);border-left:3px solid var(--rose);border-radius:10px;padding:14px 18px;font-size:14px}
+  .note b{color:var(--txt-hi)}
+
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="kicker">Design gap · feature 008 · User story 4 (T049, T051, T054) · decided by the developer in implementation, open for review</div>
+    <h1>Team email failures that arrive as a reply</h1>
+    <p class="sub">R9 parks the team email when a <b>task</b> runs out of retries or a <b>wait</b> passes its limit. Three failures arrive instead as a <b>reply</b>, with no job behind them: the document service's <code>generation-failed</code> event, and GOV.UK Notify's <code>notification-failed</code> and <code>notification-validation-failed</code>. Today each only marks the row <code>DOC_FAILED</code>/<code>EMAIL_FAILED</code>, so the email ends with nothing to restart. FR-023 says a failure here must never end in only a log line, and data-model §5 says these states always come with a parked job. Also, the row's <code>last_error</code> stores Notify's <code>errorMessage</code> and the validation <code>details</code>, which are free text and may hold the recipient's address (FR-025: codes only).</p>
+  </header>
+
+  <h2>Decision</h2>
+  <div class="tbl"><table>
+   <tr><th>Reply</th><th>Row (only from the waiting state)</th><th>Kind</th><th>Code</th><th>Parked job</th></tr>
+   <tr><td><code>generation-failed</code></td><td><code>DOC_REQUESTED</code> → <code>DOC_FAILED</code></td><td><code>NOT_DELIVERED</code></td><td><code>DOC_GENERATION_FAILED</code></td><td>new <code>MATCH_RESULT_NOTIFICATION</code>, start 2050-01-01</td></tr>
+   <tr><td><code>notification-failed</code></td><td><code>EMAIL_REQUESTED</code> → <code>EMAIL_FAILED</code></td><td><code>NOT_DELIVERED</code></td><td><code>EMAIL_NOT_DELIVERED</code></td><td>new <code>DISPATCH_RESULT_NOTIFICATION_EMAIL</code>, start 2050-01-01</td></tr>
+   <tr><td><code>notification-validation-failed</code></td><td><code>EMAIL_REQUESTED</code> → <code>EMAIL_FAILED</code></td><td><code>REJECTED</code></td><td><code>EMAIL_REJECTED</code></td><td>new <code>MATCH_RESULT_NOTIFICATION</code>, start 2050-01-01 (changed in the review: its restart reads the inbox again, so a fixed address in reference data is used)</td></tr>
+  </table></div>
+  <div class="gate" style="margin-top:20px">
+    <h3>Rules</h3>
+    <ul>
+      <li>A reply changes the row only while it is still waiting (<code>DOC_REQUESTED</code> or <code>EMAIL_REQUESTED</code>). A failure reply arriving after the wait sweeper has already parked the row is logged and ignored, so one row never has two parked jobs. A late <code>notification-sent</code> still marks the row <code>SENT</code>: good news always wins.</li>
+      <li>The row keeps the code only. The reply's own text is not stored or logged; the validation <code>reason</code> is logged only as the code above.</li>
+      <li>A restart runs the step again: <code>MATCH</code> accepts <code>REQUESTED</code>, <code>DOC_FAILED</code> and <code>INBOX_NOT_FOUND</code> rows; <code>DISPATCH</code> accepts <code>DOC_READY</code> and <code>EMAIL_FAILED</code>; <code>MATCH</code> also accepts an <code>EMAIL_FAILED</code> row rejected by Notify. Finished steps are skipped as before (a <code>SENT</code> row is never emailed again).</li>
+      <li>Resolve has no result notification row yet: its parked job is found by <code>triggerNotificationId</code>, added to the restart SQL keys in contract parked-job.md.</li>
+    </ul>
+  </div>
+  <h2>Alternatives</h2>
+  <div class="tbl"><table>
+   <tr><th>Option</th><th>Why not</th></tr>
+   <tr><td>Keep reply failures as final states, logged only</td><td>Against FR-023 and data-model §5: recovery would still mean editing the database.</td></tr>
+   <tr><td>Retry the step at once on a failure reply</td><td>A Notify permanent failure or a validation failure would fail the same way again; parking lets AMS fix the cause first, like every other flow (Q4).</td></tr>
+  </table></div>
+  <footer>specs/008-cimd-4531-exception-handling · synthetic data only · no commits or pushes by the agent</footer>
+</div>
+</body>
+</html>

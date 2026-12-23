@@ -2,6 +2,7 @@
   "description": "Progression doesn't know the case (404): no callback",
   "event": {
     "confirmedHearing": {
+      "id": "67f0ab4b-49a0-5641-8683-07a4524983e7",
       "courtCentre": {
         "code": "B01LY00"
       },

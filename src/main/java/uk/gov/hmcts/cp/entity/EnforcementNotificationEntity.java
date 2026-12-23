@@ -60,11 +60,10 @@ public class EnforcementNotificationEntity {
     @Column(nullable = false)
     private int attempts;
 
-    @Column(name = "replay_count", nullable = false)
-    private int replayCount;
-
-    @Column(name = "next_replay_at")
-    private Instant nextReplayAt;
+    /** Why the stage in {@code failedStage} failed (feature 008); null while it has not failed. */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "failure_kind", length = 20)
+    private FailureKind failureKind;
 
     /** The master defendant of the selected Enforcement defendant, set when GOB data is ready to publish. */
     @Column(name = "master_defendant_id")

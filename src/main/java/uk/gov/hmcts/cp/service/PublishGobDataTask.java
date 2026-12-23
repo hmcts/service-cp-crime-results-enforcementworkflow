@@ -42,9 +42,16 @@ public class PublishGobDataTask implements ExecutableTask {
 
     // a failure anywhere in the stage (also reading or updating the notification) is retried, then stored (FR-015): an
     // exception escaping to cp-task-manager on the last attempt would leave a job that never runs again
+    /** Runs in the job's log context (feature 008, FR-029): its record id and task name in the MDC. */
     @Override
-    @SuppressWarnings("PMD.AvoidCatchingGenericException")
     public ExecutionInfo execute(final ExecutionInfo executionInfo) {
+        try (JobLogContext _ = JobLogContext.forJob(executionInfo)) {
+            return runTask(executionInfo);
+        }
+    }
+
+    @SuppressWarnings("PMD.AvoidCatchingGenericException")
+    private ExecutionInfo runTask(final ExecutionInfo executionInfo) {
         final UUID id = NotificationTasks.notificationIdOf(executionInfo.getJobData());
         ExecutionInfo next = NotificationRetries.completed(executionInfo);
         try {
@@ -63,11 +70,11 @@ public class PublishGobDataTask implements ExecutableTask {
 
     @Override
     public Optional<List<Long>> getRetryDurationsInSecs() {
-        return retries.retryDurationsInSecs();
+        return retries.publishRetryDurationsInSecs();
     }
 
     // cp-task-manager requires a task to handle every failure itself (an escaping exception makes the job loop): a failed
-    // publish is retried, then stored for a replay (FR-015)
+    // publish is retried (5, 10, 20 s), then parked for support (feature 008, Q4, Q5)
     @SuppressWarnings("PMD.AvoidCatchingGenericException")
     private ExecutionInfo publish(final ExecutionInfo executionInfo, final EnforcementNotificationEntity notification) {
         final UUID id = notification.getId();

@@ -17,6 +17,7 @@ import tools.jackson.databind.json.JsonMapper;
 import uk.gov.hmcts.cp.client.ReferenceDataClient;
 import uk.gov.hmcts.cp.entity.EnforcementNotificationEntity;
 import uk.gov.hmcts.cp.entity.EnforcementNotificationNowEntity;
+import uk.gov.hmcts.cp.entity.FailureKind;
 import uk.gov.hmcts.cp.entity.HearingResultSubmissionEntity;
 import uk.gov.hmcts.cp.entity.NotificationStatus;
 import uk.gov.hmcts.cp.entity.SubmissionStatus;
@@ -83,6 +84,13 @@ class ScenarioIntegrationTest extends EmbeddedBrokerIntegrationTestBase {
     @Autowired
     private ReferenceDataClient referenceDataClient;
 
+    /** contracts/parked-job.md: one share's parked job, by its notification id. */
+    private static final String RESTART_PARKED_JOB = "UPDATE jobs SET assigned_task_start_time = now(), worker_id = NULL,"
+            + " worker_lock_time = NULL WHERE job_data::jsonb ->> 'notificationId' = ? AND assigned_task_start_time = '2050-01-01T00:00:00Z'";
+
+    private static final String GATEWAY_SEQUENCE = "gateway replies";
+    private static final String THEN = "then";
+
     static Stream<Named<Path>> scenarios() throws IOException, URISyntaxException {
         final URL root = ScenarioIntegrationTest.class.getClassLoader().getResource(SCENARIOS);
         assertThat(root).as("src/test/resources/" + SCENARIOS).isNotNull();
@@ -92,6 +100,9 @@ class ScenarioIntegrationTest extends EmbeddedBrokerIntegrationTestBase {
             return sorted.stream().map(folder -> Named.of(folder.getFileName().toString(), folder));
         }
     }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    private org.springframework.jdbc.core.JdbcTemplate jdbc;
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("scenarios")
@@ -111,8 +122,11 @@ class ScenarioIntegrationTest extends EmbeddedBrokerIntegrationTestBase {
         publishedGobDataEvents(); // nothing left over from an earlier test
 
         // one notification per share, in order; the same fixture again is the same notification again (a repeat)
-        final List<EnforcementNotificationEntity> notifications = scenario.eventsInOrder().stream()
+        List<EnforcementNotificationEntity> notifications = scenario.eventsInOrder().stream()
                 .map(event -> awaitFinal(notifyShare(event, folder.getFileName() + "/" + event))).toList();
+        if (scenario.restart() != null) {
+            notifications = restartParked(scenario.restart(), notifications);
+        }
 
         final Expected expected = scenario.expected();
         final List<LoggedRequest> posts = STUBS.findAll(postRequestedFor(urlEqualTo(GATEWAY_PATH)));
@@ -133,9 +147,15 @@ class ScenarioIntegrationTest extends EmbeddedBrokerIntegrationTestBase {
         }
         final List<String> events = publishedGobDataEvents();
         assertPublished(expected.published(), events);
-        // every share ends in a final state of its own; none is left as a stored failure, and each published event
-        // belongs to exactly one PUBLISHED notification (a repeated notification is the same notification)
-        assertThat(notifications).as("notifications").noneMatch(n -> n.getStatus() == NotificationStatus.STORED_FAILURE);
+        // every share ends in a final state of its own; none is left as a stored failure unless the scenario expects one
+        // (feature 008: a parked share), and each published event belongs to exactly one PUBLISHED notification
+        if (!expected.notificationStatuses().contains(NotificationStatus.STORED_FAILURE)) {
+            assertThat(notifications).as("notifications").noneMatch(n -> n.getStatus() == NotificationStatus.STORED_FAILURE);
+        }
+        if (!expected.notificationFailureKinds().isEmpty()) {
+            assertThat(notifications.stream().map(EnforcementNotificationEntity::getFailureKind).toList())
+                    .as("notification failure kinds").isEqualTo(expected.notificationFailureKinds());
+        }
         // feature 003 data-model: each share's notification ends in the expected final state, in the order sent
         if (!expected.notificationStatuses().isEmpty()) {
             assertThat(notifications.stream().map(EnforcementNotificationEntity::getStatus).toList()).as("notification final states")
@@ -223,6 +243,10 @@ class ScenarioIntegrationTest extends EmbeddedBrokerIntegrationTestBase {
             }
             // the request is stored exactly when it was sent to the gateway
             assertThat(row.getRequestPayload() != null).as("request_payload stored").isEqualTo(expected.gatewayPosts() > 0);
+            if (expected.attemptCount() != null) {
+                assertThat(row.getAttemptCount()).as("attempt_count").isEqualTo(expected.attemptCount());
+            }
+            assertThat(row.getFailureKind()).as("failure_kind").isEqualTo(expected.failureKind());
             expected.responsePayloadContains().forEach(text -> assertThat(row.getResponsePayload()).as("response_payload").contains(text));
         });
     }
@@ -328,13 +352,48 @@ class ScenarioIntegrationTest extends EmbeddedBrokerIntegrationTestBase {
                         .withBody("{\"organisationunits\":[{\"id\":\"" + id + "\",\"oucode\":\"" + oucode + "\",\"courtrooms\":[" + rooms + "]}]}")));
     }
 
+    /**
+     * Feature 008 (Q4, R10): every share is parked; the gateway answers as {@code restart.gateway} says, and support
+     * restarts the shares one after the other, in the order they were shared (contracts/parked-job.md, by the share's id
+     * in the job data), each awaited until it is no longer parked. A restarted job runs once (T2), so a reshare is
+     * restarted after its first share.
+     */
+    private List<EnforcementNotificationEntity> restartParked(final Restart restart, final List<EnforcementNotificationEntity> parked) {
+        assertThat(parked).as("parked before the restart").allMatch(n -> n.getStatus() == NotificationStatus.STORED_FAILURE);
+        if (restart.gateway() != null) {
+            STUBS.stubFor(post(urlEqualTo(GATEWAY_PATH)).willReturn(gatewayAnswer(restart.gateway())));
+        }
+        for (final UUID id : parked.stream().map(EnforcementNotificationEntity::getId).distinct().toList()) {
+            assertThat(jdbc.update(RESTART_PARKED_JOB, id.toString())).as("parked job of " + id + " restarted").isEqualTo(1);
+            org.awaitility.Awaitility.await().atMost(PROCESSING_TIMEOUT).until(() -> notification(id).getStatus() != NotificationStatus.STORED_FAILURE
+                    && notification(id).getStatus().isFinal());
+        }
+        return parked.stream().map(n -> notification(n.getId())).toList();
+    }
+
+    /** One reply for every POST, or (feature 008) the first reply once and {@code then} for every later POST. */
     private static void stubGatewayReply(final GatewayReply reply) {
+        if (reply.then() == null) {
+            STUBS.stubFor(post(urlEqualTo(GATEWAY_PATH)).willReturn(gatewayAnswer(reply)));
+        } else {
+            STUBS.stubFor(post(urlEqualTo(GATEWAY_PATH)).inScenario(GATEWAY_SEQUENCE).whenScenarioStateIs(com.github.tomakehurst.wiremock.stubbing.Scenario.STARTED)
+                    .willReturn(gatewayAnswer(reply)).willSetStateTo(THEN));
+            STUBS.stubFor(post(urlEqualTo(GATEWAY_PATH)).inScenario(GATEWAY_SEQUENCE).whenScenarioStateIs(THEN)
+                    .willReturn(gatewayAnswer(reply.then())));
+        }
+    }
+
+    private static com.github.tomakehurst.wiremock.client.ResponseDefinitionBuilder gatewayAnswer(final GatewayReply reply) {
         final String body = reply.bodyText() != null ? reply.bodyText() : Fixtures.MAPPER.writeValueAsString(reply.body());
         if (reply.status() / 100 == 2 && reply.body() != null) {
             assertThat(GatewayContract.hearingResultedResponseViolations(body)).as("stubbed reply violates the gateway contract").isEmpty();
+        } else if (reply.body() != null) {
+            // feature 008: a failure answer is the gateway's ErrorResponse, with its code and message
+            assertThat(GatewayContract.errorResponseViolations(body)).as("stubbed error violates the gateway contract").isEmpty();
+            assertThat(reply.body().has("error") && reply.body().has("message")).as("stubbed error has its code and message").isTrue();
         }
-        STUBS.stubFor(post(urlEqualTo(GATEWAY_PATH)).willReturn(aResponse().withStatus(reply.status())
-                .withHeader("Content-Type", "application/json").withBody(body).withFixedDelay(reply.delayMs())));
+        return aResponse().withStatus(reply.status()).withHeader("Content-Type", "application/json").withBody(body)
+                .withFixedDelay(reply.delayMs());
     }
 
     private static Scenario read(final Path file) {
@@ -361,10 +420,11 @@ class ScenarioIntegrationTest extends EmbeddedBrokerIntegrationTestBase {
      * @param courtCentres  courthouse name → {@code {"id", "oucode", "courtrooms": {name: id}}}; unlisted names answer 404 (CIMD-4668)
      * @param fixedLists    fixed-list id → its {@code elements}, each {@code {code, value}} (CIMD-4256/CIMD-4456)
      * @param gateway       the gateway's reply; omitted when the scenario must not reach the gateway
+     * @param restart       feature 008: every share is parked, then support restarts them; {@code expected} is the state after
      */
     private record Scenario(String description, String event, List<String> events, Map<String, JsonNode> referenceData,
                             Map<String, JsonNode> courtrooms, Map<String, JsonNode> courtCentres, Map<String, JsonNode> fixedLists,
-                            GatewayReply gateway, Expected expected) {
+                            GatewayReply gateway, Restart restart, Expected expected) {
         Scenario {
             if ((event == null) == (events == null)) {
                 throw new IllegalArgumentException("give exactly one of event and events");
@@ -380,8 +440,15 @@ class ScenarioIntegrationTest extends EmbeddedBrokerIntegrationTestBase {
         }
     }
 
-    /** {@code body} is JSON; {@code bodyText} is sent as-is (e.g. a reply that isn't JSON). */
-    private record GatewayReply(int status, JsonNode body, String bodyText, Integer delayMs) {
+    /** Feature 008: a restart of every parked share by support; {@code gateway} is the gateway's reply from then on. */
+    private record Restart(GatewayReply gateway) {
+    }
+
+    /**
+     * {@code body} is JSON; {@code bodyText} is sent as-is (e.g. a reply that isn't JSON). {@code then}: the reply to every
+     * later POST (feature 008: e.g. not delivered once, then accepted).
+     */
+    private record GatewayReply(int status, JsonNode body, String bodyText, Integer delayMs, GatewayReply then) {
         GatewayReply {
             delayMs = delayMs == null ? 0 : delayMs;
         }
@@ -393,13 +460,17 @@ class ScenarioIntegrationTest extends EmbeddedBrokerIntegrationTestBase {
      * {@code statuses} instead of {@code status}: the statuses of several rows (several shares), oldest first.
      * {@code resultCodesPerPost}: the GOB result codes of each gateway POST, in order (several shares).
      * {@code published}: the GOB data events to hearing-nows (feature 003); absent = none.
+     * Feature 008: {@code failureKind} of the row (always checked, absent = null), {@code attemptCount} (checked when
+     * given) and {@code notificationFailureKinds} of each share's notification (checked when given).
      */
     private record Expected(int gatewayPosts, SubmissionStatus status, List<SubmissionStatus> statuses, Integer httpStatus,
                             String errorDetail, String errorDetailStartsWith, List<String> responsePayloadContains,
                             List<String> logMustNotContain, List<String> logMustContain, List<List<String>> resultCodesPerPost,
-                            Published published, List<NotificationStatus> notificationStatuses) {
+                            Published published, List<NotificationStatus> notificationStatuses, FailureKind failureKind,
+                            Integer attemptCount, List<FailureKind> notificationFailureKinds) {
         Expected {
             notificationStatuses = notificationStatuses == null ? List.of() : notificationStatuses;
+            notificationFailureKinds = notificationFailureKinds == null ? List.of() : notificationFailureKinds;
             statuses = statuses == null ? List.of() : statuses;
             resultCodesPerPost = resultCodesPerPost == null ? List.of() : resultCodesPerPost;
             responsePayloadContains = responsePayloadContains == null ? List.of() : responsePayloadContains;

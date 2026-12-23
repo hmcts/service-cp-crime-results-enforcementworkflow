@@ -98,7 +98,8 @@ class FailureOutcomesIntegrationTest extends WorkflowStubsIntegrationTestBase {
     }
 
     @Test
-    void reference_data_unavailable_should_be_recorded_as_not_sent() {
+    // feature 008 (FR-003, FR-006): an unavailable lookup is retried, not ended: the row is NOT_DELIVERED and nothing is sent
+    void reference_data_unavailable_should_be_not_delivered_and_retried() {
         STUBS.resetMappings();
         stubGateway(GATEWAY_RESPONSE);
         STUBS.stubFor(com.github.tomakehurst.wiremock.client.WireMock.get(
@@ -106,10 +107,13 @@ class FailureOutcomesIntegrationTest extends WorkflowStubsIntegrationTestBase {
                 .willReturn(aResponse().withStatus(503)));
 
         // result type 3333… is never cached (it isn't found in reference data), so the lookup really hits the 503
-        process("hearing-resulted-unknown-codes-only.json");
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> process("hearing-resulted-unknown-codes-only.json"))
+                .isInstanceOfSatisfying(uk.gov.hmcts.cp.service.GobNotDeliveredException.class,
+                        e -> assertThat(e.getCode()).isEqualTo("REFERENCE_DATA_UNAVAILABLE"));
 
         assertThat(onlyRow()).satisfies(row -> {
-            assertThat(row.getStatus()).isEqualTo(SubmissionStatus.FAILED);
+            assertThat(row.getStatus()).isEqualTo(SubmissionStatus.NOT_DELIVERED);
+            assertThat(row.getFailureKind()).isEqualTo(uk.gov.hmcts.cp.entity.FailureKind.NOT_DELIVERED);
             assertThat(row.getErrorDetail()).startsWith("NOT_SENT – reference data unavailable");
             assertThat(row.getRequestPayload()).isNull();
         });

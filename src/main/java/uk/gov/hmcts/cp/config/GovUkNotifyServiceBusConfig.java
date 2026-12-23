@@ -7,6 +7,7 @@ import com.azure.messaging.servicebus.ServiceBusProcessorClient;
 import com.azure.messaging.servicebus.ServiceBusSenderClient;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Conditional;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Profile;
 import uk.gov.hmcts.cp.service.ResultNotificationReplyListener;
@@ -34,7 +35,13 @@ public class GovUkNotifyServiceBusConfig {
                 .buildClient();
     }
 
+    /**
+     * Not created while the umbrella enforcement feature flag is off (feature 008, FR-028): no team email is sent. The
+     * flag is read as {@link EnforcementFlag} reads it ({@link EnforcementEnabledCondition}), so this processor runs
+     * exactly when the rest of enforcement does.
+     */
     @Profile("docker")
+    @Conditional(EnforcementEnabledCondition.class)
     @Bean(initMethod = "start", destroyMethod = "close")
     public ServiceBusProcessorClient govUkNotifyReplyProcessorClient(final GovUkNotifyProperties properties,
                                                                       final ResultNotificationReplyListener listener) {

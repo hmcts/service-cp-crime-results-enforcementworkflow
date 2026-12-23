@@ -10,10 +10,11 @@ import java.util.UUID;
  * Minimal projection of the {@code public.listing.hearing-confirmed}/{@code hearing-updated}
  * public event payload (both share the same {@code confirmedHearing} schema) - only the fields
  * this service needs. Unknown properties are ignored since the real event carries substantially
- * more data than this.
+ * more data than this. Feature 008: {@code id} is the hearing id (required by Listing's schema): one hearing
+ * confirmation row per prosecution case and hearing.
  */
 @JsonIgnoreProperties(ignoreUnknown = true)
-public record ConfirmedHearingEvent(CourtCentre courtCentre, List<HearingDay> hearingDays,
+public record ConfirmedHearingEvent(UUID id, CourtCentre courtCentre, List<HearingDay> hearingDays,
                                      List<ConfirmedProsecutionCase> prosecutionCases) {
 
     /**

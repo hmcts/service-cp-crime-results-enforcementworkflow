@@ -26,22 +26,37 @@ public class GobDataEventPublisher {
 
     private final JmsTemplate jmsTemplate;
     private final String topic;
-    private final String eventName;
+    private final String gobDataEventName;
+    private final String nowsDataFailedEventName;
     private final Clock clock;
 
     public GobDataEventPublisher(final JmsTemplate jmsTemplate,
                                  @Value("${cp.messaging.public-event-topic}") final String topic,
-                                 @Value("${cp.messaging.gob-data-event-name}") final String eventName,
+                                 @Value("${cp.messaging.gob-data-event-name}") final String gobDataEventName,
+                                 @Value("${cp.messaging.nows-data-failed-event-name}") final String nowsDataFailedEventName,
                                  final Clock clock) {
         this.jmsTemplate = jmsTemplate;
         this.topic = topic;
-        this.eventName = eventName;
+        this.gobDataEventName = gobDataEventName;
+        this.nowsDataFailedEventName = nowsDataFailedEventName;
         this.clock = clock;
     }
 
-    /** @return the envelope's {@code _metadata.id} */
-    @SuppressWarnings("PMD.AvoidCatchingGenericException") // TEMP DIAGNOSTICS: logged and rethrown unchanged
+    /** The GOB data event. @return the envelope's {@code _metadata.id} */
     public UUID publish(final ObjectNode payload) {
+        return publish(gobDataEventName, payload);
+    }
+
+    /**
+     * Feature 008 (US5, FR-017, research R11): the held NOWs of a parked share will get no GOB data. The payload holds
+     * ids, the reason code and the failure kind only. @return the envelope's {@code _metadata.id}
+     */
+    public UUID publishNowsDataFailed(final ObjectNode payload) {
+        return publish(nowsDataFailedEventName, payload);
+    }
+
+    @SuppressWarnings("PMD.AvoidCatchingGenericException") // TEMP DIAGNOSTICS: logged and rethrown unchanged
+    private UUID publish(final String eventName, final ObjectNode payload) {
         final UUID id = UUID.randomUUID();
         final String body = NowsHandoverPayloadBuilder.write(CppEnvelope.wrap(eventName, payload, id, Instant.now(clock)));
         // TEMP DIAGNOSTICS: destination, CPPNAME and the full message

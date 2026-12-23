@@ -1,0 +1,47 @@
+{
+  "description": "Feature 008 (FR-003, R6): the Reference Data courtroom lookup fails (HTTP 500): retried, then parked, never sent with the court centre code as if there were no mapping",
+  "event": {
+    "confirmedHearing": {
+      "id": "6d634758-838e-5db1-9054-f2ed50b054f2",
+      "courtCentre": {
+        "id": "f8254db1-1683-483e-afb3-b87fde5a0a26",
+        "code": "B01LY00",
+        "name": "Lavender Hill Magistrates' Court",
+        "roomId": "9e4932f7-97b2-3010-b942-ddd2624e4dd8",
+        "roomName": "Courtroom 01"
+      },
+      "hearingDays": [
+        {
+          "sittingDay": "2026-10-07T09:00:00.000Z"
+        }
+      ],
+      "prosecutionCases": [
+        {
+          "id": "5b1f6c1e-1111-4a2b-9c3d-000000000001"
+        }
+      ]
+    },
+    "sendNotificationToParties": true
+  },
+  "progression": {
+    "5b1f6c1e-1111-4a2b-9c3d-000000000001": {
+      "ouCode": "GAPGD00",
+      "caseUrn": "ENF90006126"
+    }
+  },
+  "referenceData": {
+    "9e4932f7-97b2-3010-b942-ddd2624e4dd8": {
+      "status": 500
+    }
+  },
+  "expected": {
+    "callbacks": [],
+    "confirmations": {
+      "5b1f6c1e-1111-4a2b-9c3d-000000000001": {
+        "status": "PARKED",
+        "failureKind": "NOT_DELIVERED",
+        "lastError": "ReferenceDataUnavailableException"
+      }
+    }
+  }
+}

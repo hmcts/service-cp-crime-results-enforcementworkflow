@@ -1,22 +1,23 @@
 # Contract: workflow intake of listing events (hearing confirmed / updated)
 
-**Producer**: CP listing context, on `public.event` (Artemis), the same events the gateway consumes today.
-**Consumer**: the workflow's existing `PublicEventLoggingListener` (durable subscription, `docker` profile, one
-client id). Its selector `cp.messaging.selector` is widened with:
+**Producer**: CP listing context, on `public.event` (Artemis).
+**Consumer**: the workflow's `HearingConfirmedEventListener` (feature 007): its own durable subscription and client id
+`service-cp-crime-results-enforcementworkflow.hearing-confirmed`, `docker` profile, listener container factory
+`HearingConfirmedJmsConfig`, selector (unchanged by this feature):
 
 ```
-OR CPPNAME IN ('public.listing.hearing-confirmed', 'public.listing.hearing-updated')
+CPPNAME IN ('public.listing.hearing-confirmed','public.listing.hearing-updated')
 ```
 
-(Superseded 2026-12-21: feature 007 moved the intake as is, with its own subscription and **no intake flag**; the
-umbrella enforcement feature flag, FR-028 / research R14, decides whether it consumes. To be regenerated after 007.)
+With this feature the listener hands each event to `HearingConfirmedIntake` (save first) instead of processing it at
+once. Whether it consumes at all is decided by the umbrella enforcement feature flag (FR-028, research R14).
 
-Fields read. The same as the gateway's `ConfirmedHearingEvent` today, plus the hearing id and the event's creation time:
+Fields read. The same as feature 007's `ConfirmedHearingEvent`, plus the hearing id and the event's creation time:
 
 | Field | From |
 |---|---|
-| `_metadata.createdAt` | Envelope: orders events (newer wins, FR-021) |
-| `hearing.id` | `confirmedHearing.id` / `updatedHearing.id` |
+| `_metadata.createdAt` | Envelope: orders events (newer wins, FR-021). Optional on CPP public events: when absent, the message's `JMSTimestamp` (found in implementation 2026-12-22) |
+| `hearing.id` | `confirmedHearing.id` / `updatedHearing.id`, required (Listing's schema); an event without it is acknowledged with a warning |
 | `hearing.courtCentre.code`, `.roomId` | Same object |
 | `hearing.hearingDays[].sittingDay` | Earliest is used |
 | `hearing.prosecutionCases[].id` | One `hearing_confirmation` row per case |
@@ -24,8 +25,8 @@ Fields read. The same as the gateway's `ConfirmedHearingEvent` today, plus the h
 
 Rules:
 
-- An event without a sitting day or a court centre code is acknowledged and ignored, with an info log. This is the
-  gateway's rule.
+- An event without a sitting day or a court centre code is acknowledged and ignored, with a warning, as feature 007
+  does (the gateway's rule).
 - **Save first, then acknowledge (FR-019)**: the rows and their jobs are written in the listener's call. If that
   fails, the listener throws, the message is not acknowledged, and Artemis redelivers it.
 - No personal data is in these events' read fields; logs carry the hearing id, case ids and outcomes only.

@@ -2,6 +2,7 @@
   "description": "No sitting day on the event: nothing to confirm, no callback",
   "event": {
     "confirmedHearing": {
+      "id": "aabafbdd-bc96-5b65-b241-08d25bd0c111",
       "courtCentre": {
         "code": "B01LY00"
       },

@@ -59,6 +59,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
     "cp.notification.allowed-system-users=" + EmbeddedBrokerIntegrationTestBase.FUNCTION_APP_USER,
     "cp.notification.retry-durations=1s,1s,1s",
     "cp.result-notification.retry-durations=1s,1s,1s",
+    "cp.hearing-confirmed.retry-durations=1s,1s,1s",
     "job.executor.poll-interval=200"
 })
 @Import(ResultNotificationTestFakesConfig.class)
@@ -72,6 +73,8 @@ public abstract class EmbeddedBrokerIntegrationTestBase extends WorkflowStubsInt
 
     private static JMSContext context;
     private static JMSConsumer gobDataEvents;
+    private static JMSConsumer nowsDataFailedEvents;
+    protected static final String NOWS_DATA_FAILED_EVENT = "public.enforcementworkflow.enforcement-nows-data-failed";
 
     @Autowired
     private ConnectionFactory connectionFactory;
@@ -112,17 +115,24 @@ public abstract class EmbeddedBrokerIntegrationTestBase extends WorkflowStubsInt
     /**
      * Waits until every hearing event published so far has been fully processed: publishes a marker hearing-confirmed
      * event (an enforcement case of its own) and waits for the marker's confirmation at the gateway stub. The intake
-     * has a single consumer, so earlier messages are done by then, including ones expected to send nothing.
+     * has a single consumer, so earlier messages are saved by then, including ones expected to send nothing. Since
+     * feature 008 the confirmations are sent by {@code CONFIRM_HEARING} jobs, which run in parallel and retry: it then
+     * waits until no such job is due (a parked one starts in 2050).
      */
     protected void awaitHearingConfirmedProcessed() {
         final String caseId = UUID.randomUUID().toString();
         final String markerUrn = MARKER_URN_PREFIX + caseId.substring(0, 8);
         stubProgressionCase(caseId, ENFORCEMENT_OU_CODE, markerUrn);
-        publishPublicEvent(HEARING_CONFIRMED, "{\"confirmedHearing\":{\"courtCentre\":{\"code\":\"B01LY00\"},"
+        publishPublicEvent(HEARING_CONFIRMED, "{\"confirmedHearing\":{\"id\":\"" + UUID.randomUUID() + "\",\"courtCentre\":{\"code\":\"B01LY00\"},"
                 + "\"hearingDays\":[{\"sittingDay\":\"2026-07-15T10:00:00.000Z\"}],\"prosecutionCases\":[{\"id\":\"" + caseId + "\"}]}}");
         await().atMost(PROCESSING_TIMEOUT).until(() -> !STUBS.findAll(postRequestedFor(urlEqualTo(CONFIRMED_HEARING_PATH))
                 .withRequestBody(containing(markerUrn))).isEmpty());
+        await().atMost(PROCESSING_TIMEOUT).until(() -> confirmationJdbc.queryForObject("SELECT count(*) FROM jobs WHERE assigned_task_name ="
+                + " 'CONFIRM_HEARING' AND assigned_task_start_time < '2050-01-01T00:00:00Z'", Integer.class) == 0);
     }
+
+    @Autowired
+    private org.springframework.jdbc.core.JdbcTemplate confirmationJdbc;
 
     /** The confirmations the gateway stub received, without the markers. */
     protected static List<LoggedRequest> confirmedHearingCallbacks() {
@@ -190,6 +200,22 @@ public abstract class EmbeddedBrokerIntegrationTestBase extends WorkflowStubsInt
         return notification(notificationId);
     }
 
+    /** Feature 008 (US5): the held-NOWs failure events published since the last call, oldest first. */
+    protected List<String> publishedNowsDataFailedEvents() {
+        ensureEventConsumer();
+        final List<String> bodies = new ArrayList<>();
+        Message message = nowsDataFailedEvents.receive(200);
+        while (message != null) {
+            try {
+                bodies.add(((TextMessage) message).getText());
+            } catch (JMSException e) {
+                throw new IllegalStateException(e);
+            }
+            message = nowsDataFailedEvents.receive(200);
+        }
+        return bodies;
+    }
+
     /** The GOB data events published since the last call, oldest first (body text including {@code _metadata}). */
     protected List<String> publishedGobDataEvents() {
         ensureEventConsumer();
@@ -215,6 +241,8 @@ public abstract class EmbeddedBrokerIntegrationTestBase extends WorkflowStubsInt
                 context = connectionFactory.createContext();
                 gobDataEvents = context.createSharedDurableConsumer(context.createTopic(publicEventTopic), "it-gob-data-events",
                         "CPPNAME = '" + GOB_DATA_EVENT + "'");
+                nowsDataFailedEvents = context.createSharedDurableConsumer(context.createTopic(publicEventTopic),
+                        "it-nows-data-failed-events", "CPPNAME = '" + NOWS_DATA_FAILED_EVENT + "'");
             }
         }
     }

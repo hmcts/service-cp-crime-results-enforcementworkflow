@@ -1,7 +1,8 @@
 {
-  "description": "APIM rejects the callback (400) with a body echoing personal data: the failure is logged with the caseUrn and status only, never the body (constitution IV)",
+  "description": "The gateway answers 422 LIBRA_REJECTED with Libra's errorDescription echoing personal data: the failure is logged with the caseUrn and status only, never the body (constitution IV); parked as rejected (feature 008)",
   "event": {
     "confirmedHearing": {
+      "id": "d4fc8cff-fa6e-5981-803b-e3505379e93a",
       "courtCentre": {
         "code": "B01LY00"
       },
@@ -25,8 +26,8 @@
     }
   },
   "apim": {
-    "status": 400,
-    "body": "{\"errorCode\":\"E400\",\"errorDescription\":\"Defendant Edward Harrison not recognised\"}"
+    "status": 422,
+    "body": "{\"error\": \"LIBRA_REJECTED\", \"message\": \"Libra hearing-result call failed with HTTP 400\", \"details\": {\"libraStatus\": 400, \"errorCode\": \"E400\", \"errorDescription\": \"Defendant Edward Harrison not recognised\"}}"
   },
   "expected": {
     "callbacks": [
@@ -40,6 +41,13 @@
     "logMustNotContain": [
       "Edward",
       "Harrison"
-    ]
+    ],
+    "confirmations": {
+      "5b1f6c1e-1111-4a2b-9c3d-000000000001": {
+        "status": "PARKED",
+        "failureKind": "REJECTED",
+        "lastError": "GATEWAY_REJECTED_HTTP_422"
+      }
+    }
   }
 }

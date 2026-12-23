@@ -163,7 +163,7 @@ Same behaviour; docs, PR texts and report updated; gateway build green (140 test
 Developer decision: `HEARING_CONFIRMED_INTAKE_ENABLED` removed. The intake runs with the workflow's JMS listeners
 (`ARTEMIS_LISTENER_ENABLED`), as the gateway's listener did. The gateway release branch is discarded, so the gateway and
 the workflow always reach an environment together. An umbrella enforcement feature flag for all CCT-1222 enforcement
-logic (FR-028) is added to feature 008 (spec, plan phase 0, research R14, tasks T082–T088) and delivered with the
+logic (FR-028) is added to feature 008 (spec, plan phase 0, research R14, tasks T004–T010 since the renumbering of 2026-12-22) and delivered with the
 exception handling. 007 FR-015, US4, R3, R11, data model, quickstart, tasks, contracts and PR texts updated.
 
 ## Note (2026-12-22, numbering)

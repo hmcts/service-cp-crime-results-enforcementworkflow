@@ -34,8 +34,9 @@ class GobDataEventPublisherTest {
     private static final Instant NOW = Instant.parse("2026-10-20T10:00:00Z");
 
     private final JmsTemplate jmsTemplate = mock(JmsTemplate.class);
+    private static final String FAILED_EVENT = "public.enforcementworkflow.enforcement-nows-data-failed";
     private final GobDataEventPublisher publisher = new GobDataEventPublisher(jmsTemplate, "jms.topic.public.event", EVENT,
-            Clock.fixed(NOW, ZoneOffset.UTC));
+            FAILED_EVENT, Clock.fixed(NOW, ZoneOffset.UTC));
 
     @Test
     void event_should_be_a_cpp_envelope_with_cppname_on_the_configured_topic() throws Exception {
@@ -73,5 +74,29 @@ class GobDataEventPublisherTest {
         org.mockito.Mockito.doThrow(failure).when(jmsTemplate).send(anyString(), any(MessageCreator.class));
 
         org.assertj.core.api.Assertions.assertThatThrownBy(() -> publisher.publish(payload)).isSameAs(failure);
+    }
+
+    // feature 008 (US5, R11; tasks T074): the held-NOWs failure event, its own CPPNAME, valid against hearing-nows' schema
+    @Test
+    void failure_event_should_be_a_cpp_envelope_with_its_own_cppname() throws Exception {
+        final tools.jackson.databind.node.ObjectNode payload = tools.jackson.databind.node.JsonNodeFactory.instance.objectNode();
+        payload.put("hearingId", UUID.randomUUID().toString());
+        payload.putArray("nows").addObject().put("requestId", UUID.randomUUID().toString())
+                .put("masterDefendantId", UUID.randomUUID().toString());
+        payload.put("reasonCode", "PROCESS_PARKED").put("failureKind", "REJECTED").put("sharedTime", NOW.toString());
+        final Session session = mock(Session.class);
+        final TextMessage message = mock(TextMessage.class);
+        when(session.createTextMessage(anyString())).thenReturn(message);
+
+        publisher.publishNowsDataFailed(payload);
+
+        final ArgumentCaptor<MessageCreator> creator = ArgumentCaptor.forClass(MessageCreator.class);
+        verify(jmsTemplate).send(eq("jms.topic.public.event"), creator.capture());
+        creator.getValue().createMessage(session);
+        verify(message).setStringProperty("CPPNAME", FAILED_EVENT);
+        final ArgumentCaptor<String> body = ArgumentCaptor.forClass(String.class);
+        verify(session).createTextMessage(body.capture());
+        assertThat(Fixtures.MAPPER.readTree(body.getValue()).path("_metadata").path("name").asString()).isEqualTo(FAILED_EVENT);
+        assertThat(uk.gov.hmcts.cp.support.NowsDataFailedEventContract.violations(body.getValue())).isEmpty();
     }
 }

@@ -1,5 +1,6 @@
 package uk.gov.hmcts.cp.service;
 
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.boot.test.system.CapturedOutput;
@@ -11,6 +12,7 @@ import uk.gov.hmcts.cp.config.NotificationProperties;
 import uk.gov.hmcts.cp.entity.EnforcementNotificationEntity;
 import uk.gov.hmcts.cp.entity.EnforcementNotificationNowEntity;
 import uk.gov.hmcts.cp.entity.FailedStage;
+import uk.gov.hmcts.cp.entity.FailureKind;
 import uk.gov.hmcts.cp.entity.HearingResultSubmissionEntity;
 import uk.gov.hmcts.cp.entity.NotificationStatus;
 import uk.gov.hmcts.cp.messaging.GobDataEventPublisher;
@@ -47,7 +49,7 @@ class PublishGobDataTaskTest {
     private final NotificationStore store = mock(NotificationStore.class);
     private final GobDataEventPublisher publisher = mock(GobDataEventPublisher.class);
     private final PublishGobDataTask task = new PublishGobDataTask(store, new NowsHandoverPayloadBuilder(), publisher,
-            new NotificationRetries(new NotificationProperties(), store));
+            new NotificationRetries(new NotificationProperties(), store, new JobParking(new SimpleMeterRegistry())));
 
     @Test
     void ready_gob_data_should_be_published_for_the_selected_defendants_requests_only() {
@@ -142,21 +144,28 @@ class PublishGobDataTaskTest {
     }
 
     @Test
-    void broker_failure_should_be_retried_then_stored_for_a_replay() {
+    // feature 008 (Q4, Q5; tasks T038): retried, then parked at stage PUBLISH (counted under the GOB_DATA flow)
+    void broker_failure_should_be_retried_then_parked() {
         when(store.find(ID)).thenReturn(Optional.of(notification(NotificationStatus.SUBMITTED)));
-        when(store.now()).thenReturn(Instant.parse("2026-10-20T10:00:00Z"));
         when(store.nowsOf(ID)).thenReturn(List.of(new EnforcementNotificationNowEntity(REQUEST_ID, ID, MASTER_DEFENDANT_ID)));
         when(store.submission(SUBMISSION_ID)).thenReturn(Optional.of(submission("{\"nowsDataItems\":{}}")));
         when(publisher.publish(any())).thenThrow(new UncategorizedJmsException("broker down"));
 
         assertThat(task.execute(info(2)).isShouldRetry()).isTrue();
-        task.execute(info(1));
+        assertParked(task.execute(info(1)));
 
-        verify(store).markStoredFailure(eq(ID), eq(FailedStage.PUBLISH), eq("UncategorizedJmsException"), any());
+        verify(store).markStoredFailure(ID, FailedStage.PUBLISH, "UncategorizedJmsException", FailureKind.NOT_DELIVERED);
+    }
+
+    // feature 008 (Q5): Task 2 retries after 5, 10 and 20 s (plus the trailing entry of its last run)
+    @Test
+    void publish_retries_should_be_5_10_and_20_seconds() {
+        assertThat(task.getRetryDurationsInSecs()).contains(List.of(5L, 10L, 20L, 20L));
     }
 
     @Test
-    void stored_publish_failure_should_be_publishable_on_replay() {
+    // feature 008: a restart of a share parked at stage PUBLISH publishes it once
+    void stored_publish_failure_should_be_published_on_a_restart() {
         final EnforcementNotificationEntity stored = notification(NotificationStatus.STORED_FAILURE);
         stored.setFailedStage(FailedStage.PUBLISH);
         when(store.find(ID)).thenReturn(Optional.of(stored));
@@ -275,31 +284,29 @@ class PublishGobDataTaskTest {
     }
 
     @Test
-    void failure_reading_the_notification_on_the_last_attempt_should_be_stored() {
+    void failure_reading_the_notification_on_the_last_attempt_should_be_stored_and_parked() {
         when(store.find(ID)).thenThrow(new DataAccessResourceFailureException("database down"))
                 .thenReturn(Optional.of(notification(NotificationStatus.SUBMITTED)));
-        when(store.now()).thenReturn(Instant.parse("2026-10-20T10:00:00Z"));
 
         final ExecutionInfo next = task.execute(info(1));
 
-        assertThat(next.getExecutionStatus()).isEqualTo(ExecutionStatus.COMPLETED);
+        assertParked(next);
         assertThat(next.isShouldRetry()).isFalse();
         verify(store).markStoredFailure(ID, FailedStage.PUBLISH, "DataAccessResourceFailureException",
-                Instant.parse("2026-10-20T10:15:00Z"));
+                FailureKind.NOT_DELIVERED);
     }
 
     @Test
-    void failure_reading_the_now_requests_should_be_retried_then_stored() {
+    void failure_reading_the_now_requests_should_be_retried_then_stored_and_parked() {
         when(store.find(ID)).thenReturn(Optional.of(notification(NotificationStatus.SUBMITTED)));
-        when(store.now()).thenReturn(Instant.parse("2026-10-20T10:00:00Z"));
         when(store.nowsOf(ID)).thenThrow(new DataAccessResourceFailureException("database down"));
 
         assertThat(task.execute(info(2)).isShouldRetry()).isTrue();
         final ExecutionInfo last = task.execute(info(1));
 
-        assertThat(last.getExecutionStatus()).isEqualTo(ExecutionStatus.COMPLETED);
+        assertParked(last);
         verify(store).markStoredFailure(ID, FailedStage.PUBLISH, "DataAccessResourceFailureException",
-                Instant.parse("2026-10-20T10:15:00Z"));
+                FailureKind.NOT_DELIVERED);
         verify(publisher, never()).publish(any());
     }
 
@@ -327,5 +334,12 @@ class PublishGobDataTaskTest {
         row.setResponsePayload(reply);
         row.setSharedTime(Instant.parse("2026-05-03T14:30:00Z"));
         return row;
+    }
+
+    // feature 008 (Q4): after the last retry the job is parked, not ended
+    private static void assertParked(final ExecutionInfo next) {
+        assertThat(next.getExecutionStatus()).isEqualTo(ExecutionStatus.INPROGRESS);
+        assertThat(next.isShouldRetry()).isFalse();
+        assertThat(next.getAssignedTaskStartTime()).isEqualTo(JobParking.PARKED_UNTIL);
     }
 }

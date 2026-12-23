@@ -1,5 +1,6 @@
 package uk.gov.hmcts.cp.service;
 
+import static org.mockito.ArgumentMatchers.eq;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.json.JsonMapper;
 import uk.gov.hmcts.cp.entity.EnforcementResultNotificationEntity;
@@ -24,15 +25,17 @@ class DocGeneratorEventListenerTest {
 
     private final ResultNotificationStore store = mock(ResultNotificationStore.class);
     private final ResultNotificationTasks tasks = mock(ResultNotificationTasks.class);
-    private final DocGeneratorEventListener listener = new DocGeneratorEventListener(store, tasks, JsonMapper.builder().build());
+    private final ResultNotificationParker parker = mock(ResultNotificationParker.class);
+    private final DocGeneratorEventListener listener = new DocGeneratorEventListener(store, tasks, parker, JsonMapper.builder().build());
 
     @Test
     void document_available_should_mark_ready_and_queue_the_email_dispatch() {
         when(store.find(ID)).thenReturn(Optional.of(new EnforcementResultNotificationEntity()));
+        givenWaitingForItsDocument(true);
 
         listener.handle("public.systemdocgenerator.events.document-available", body(ID));
 
-        verify(store).markDocReady(ID);
+        verify(store).markDocReady(eq(ID), any());
         verify(tasks).queueDispatchEmail(ID);
     }
 
@@ -40,6 +43,7 @@ class DocGeneratorEventListenerTest {
     @Test
     void document_available_should_also_queue_the_case_material_upload() {
         when(store.find(ID)).thenReturn(Optional.of(new EnforcementResultNotificationEntity()));
+        givenWaitingForItsDocument(true);
 
         listener.handle("public.systemdocgenerator.events.document-available", body(ID));
 
@@ -47,14 +51,39 @@ class DocGeneratorEventListenerTest {
     }
 
     @Test
-    void generation_failed_should_mark_doc_failed_with_the_reason() {
+    // feature 008 (FR-023, design gap 012; tasks T049): parked with a parked MATCH job; the reason text is not kept
+    void generation_failed_should_park_the_document_with_a_code() {
         when(store.find(ID)).thenReturn(Optional.of(new EnforcementResultNotificationEntity()));
 
         listener.handle("public.systemdocgenerator.events.generation-failed",
                 "{\"sourceCorrelationId\":\"" + ID + "\",\"originatingSource\":\"" + DocGeneratorEventListener.ORIGINATING_SOURCE
                         + "\",\"reason\":\"TEMPLATE_NOT_FOUND\"}");
 
-        verify(store).markDocFailed(ID, "TEMPLATE_NOT_FOUND");
+        verify(parker).failDocument(ID, uk.gov.hmcts.cp.entity.FailureKind.NOT_DELIVERED, ResultNotificationParker.DOC_GENERATION_FAILED);
+        verify(store, never()).markDocFailed(any(), any(), any());
+    }
+
+    @Test
+    void generation_failed_for_a_row_no_longer_waiting_should_change_nothing() {
+        when(store.find(ID)).thenReturn(Optional.of(new EnforcementResultNotificationEntity()));
+        when(parker.failDocument(any(), any(), any())).thenReturn(false);
+
+        listener.handle("public.systemdocgenerator.events.generation-failed",
+                "{\"sourceCorrelationId\":\"" + ID + "\",\"originatingSource\":\"" + DocGeneratorEventListener.ORIGINATING_SOURCE + "\"}");
+
+        verify(tasks, never()).queueParked(any(), any());
+    }
+
+    // feature 008 (FR-011): a second document for a row no longer waiting (its request was sent again) starts no email
+    @Test
+    void document_available_for_a_row_no_longer_waiting_should_queue_nothing() {
+        when(store.find(ID)).thenReturn(Optional.of(new EnforcementResultNotificationEntity()));
+        givenWaitingForItsDocument(false);
+
+        listener.handle("public.systemdocgenerator.events.document-available", body(ID));
+
+        verify(tasks, never()).queueDispatchEmail(any());
+        verify(tasks, never()).queueUploadCaseMaterial(any());
     }
 
     @Test
@@ -79,7 +108,7 @@ class DocGeneratorEventListenerTest {
 
         listener.handle("public.systemdocgenerator.events.document-available", body(ID));
 
-        verify(store, never()).markDocReady(any());
+        verify(store, never()).markDocReady(any(), any());
         verify(tasks, never()).queueDispatchEmail(any());
         verify(tasks, never()).queueUploadCaseMaterial(any());
     }
@@ -90,8 +119,30 @@ class DocGeneratorEventListenerTest {
 
         listener.handle("public.systemdocgenerator.events.something-else", body(ID));
 
-        verify(store, never()).markDocReady(any());
-        verify(store, never()).markDocFailed(any(), any());
+        verify(store, never()).markDocReady(any(), any());
+        verifyNoInteractions(parker);
+    }
+
+    // the store runs the next steps' jobs in its own transaction, only for a row waiting for its document
+    private void givenWaitingForItsDocument(final boolean waiting) {
+        when(store.markDocReady(eq(ID), any())).thenAnswer(invocation -> {
+            if (waiting) {
+                ((Runnable) invocation.getArgument(1)).run();
+            }
+            return waiting;
+        });
+    }
+
+    // feature 008 review: the jobs are queued inside the row's transaction, so a failure leaves the row waiting and the
+    // redelivered event queues them
+    @Test
+    void a_failure_queueing_the_jobs_should_be_thrown_for_redelivery() {
+        when(store.find(ID)).thenReturn(Optional.of(new EnforcementResultNotificationEntity()));
+        givenWaitingForItsDocument(true);
+        org.mockito.Mockito.doThrow(new IllegalStateException("jobs table down")).when(tasks).queueUploadCaseMaterial(ID);
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> listener.handle("public.systemdocgenerator.events.document-available", body(ID)))
+                .isInstanceOf(IllegalStateException.class);
     }
 
     private static String body(final UUID id) {

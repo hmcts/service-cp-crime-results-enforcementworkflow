@@ -6,6 +6,7 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import uk.gov.hmcts.cp.entity.EnforcementNotificationEntity;
 import uk.gov.hmcts.cp.entity.FailedStage;
+import uk.gov.hmcts.cp.entity.FailureKind;
 import uk.gov.hmcts.cp.entity.NotificationStatus;
 import uk.gov.hmcts.cp.entity.SubmissionStatus;
 import uk.gov.hmcts.cp.integration.WorkflowStubsIntegrationTestBase;
@@ -39,7 +40,7 @@ class NotificationStoreIntegrationTest extends WorkflowStubsIntegrationTestBase 
 
         assertThatThrownBy(() -> new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
             store.markProcessing(id);
-            store.markStoredFailure(id, FailedStage.PROCESS, "RESULTS_UNAVAILABLE", Instant.parse("2026-10-21T10:15:00Z"));
+            store.markStoredFailure(id, FailedStage.PROCESS, "RESULTS_UNAVAILABLE", FailureKind.NOT_DELIVERED);
             throw new IllegalStateException("task failed after recording");
         })).isInstanceOf(IllegalStateException.class);
 
@@ -47,7 +48,7 @@ class NotificationStoreIntegrationTest extends WorkflowStubsIntegrationTestBase 
         assertThat(notification.getStatus()).isEqualTo(NotificationStatus.STORED_FAILURE);
         assertThat(notification.getAttempts()).isEqualTo(1);
         assertThat(notification.getFailedStage()).isEqualTo(FailedStage.PROCESS);
-        assertThat(notification.getNextReplayAt()).isEqualTo(Instant.parse("2026-10-21T10:15:00Z"));
+        assertThat(notification.getFailureKind()).isEqualTo(FailureKind.NOT_DELIVERED);
     }
 
     @Test
@@ -70,7 +71,7 @@ class NotificationStoreIntegrationTest extends WorkflowStubsIntegrationTestBase 
     void ready_to_publish_should_record_the_source_and_clear_an_earlier_failure() {
         final UUID id = newNotification(UUID.randomUUID(), LocalDate.parse("2026-05-03"));
         final UUID submissionId = insertSucceeded(id);
-        store.markStoredFailure(id, FailedStage.PROCESS, "X", null);
+        store.markStoredFailure(id, FailedStage.PROCESS, "X", FailureKind.NOT_DELIVERED);
 
         store.markReadyToPublish(id, submissionId, FIXTURE_MASTER_DEFENDANT_ID, true, 26);
 
@@ -139,11 +140,11 @@ class NotificationStoreIntegrationTest extends WorkflowStubsIntegrationTestBase 
         assertThat(notification(id).getLastError()).hasSize(255);
     }
 
-    // a replayed stored failure that ends normally keeps no stale stage or replay time
+    // a restarted stored failure that ends normally keeps no stale stage or failure kind
     @Test
     void final_state_should_clear_an_earlier_stored_failure() {
         final UUID id = newNotification(UUID.randomUUID(), LocalDate.parse("2026-05-03"));
-        store.markStoredFailure(id, FailedStage.PUBLISH, "UncategorizedJmsException", Instant.parse("2026-10-21T10:15:00Z"));
+        store.markStoredFailure(id, FailedStage.PUBLISH, "UncategorizedJmsException", FailureKind.NOT_DELIVERED);
 
         store.markFinal(id, NotificationStatus.PUBLISHED, null);
 
@@ -151,7 +152,7 @@ class NotificationStoreIntegrationTest extends WorkflowStubsIntegrationTestBase 
         assertThat(notification.getStatus()).isEqualTo(NotificationStatus.PUBLISHED);
         assertThat(notification.getFailedStage()).isNull();
         assertThat(notification.getLastError()).isNull();
-        assertThat(notification.getNextReplayAt()).isNull();
+        assertThat(notification.getFailureKind()).isNull();
     }
 
     // FR-009: a first share stored for a replay of stage 1 is still on its way to GOB; a final one is not
@@ -164,7 +165,7 @@ class NotificationStoreIntegrationTest extends WorkflowStubsIntegrationTestBase 
         reshareEntity.setReshare(true);
         notificationRepository.saveAndFlush(reshareEntity);
 
-        store.markStoredFailure(firstShare, FailedStage.PROCESS, "RESULTS_UNAVAILABLE", Instant.parse("2026-10-21T10:15:00Z"));
+        store.markStoredFailure(firstShare, FailedStage.PROCESS, "RESULTS_UNAVAILABLE", FailureKind.NOT_DELIVERED);
         assertThat(store.firstShareInProgress(hearingId, reshare)).isTrue();
 
         store.markFinal(firstShare, NotificationStatus.PUBLISHED, null);

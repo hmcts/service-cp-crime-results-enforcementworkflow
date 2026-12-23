@@ -237,6 +237,35 @@ class EnforcementNotificationApiIntegrationTest extends EmbeddedBrokerIntegratio
         assertThat(rowCounts()).containsExactly(before);
     }
 
+    // ---- Feature 008 (US6, FR-026, research R12; tasks T078): the answers the Function App's retry rule relies on ----
+
+    @org.springframework.beans.factory.annotation.Autowired
+    private org.springframework.jdbc.core.JdbcTemplate jdbc;
+
+    // the database fails (here: refuses the insert as a lost connection would): 503 UNAVAILABLE, retryable, nothing kept
+    // (the transaction rolls back); once it is back, the retried call is accepted and stored once
+    @Test
+    void database_failure_should_be_503_and_a_retry_after_recovery_should_be_accepted_once() throws Exception {
+        final String body = body(UUID.randomUUID());
+        final long[] before = rowCounts();
+        jdbc.execute("CREATE FUNCTION us6_db_down() RETURNS trigger AS $$ BEGIN"
+                + " RAISE EXCEPTION 'database down' USING ERRCODE = '08006'; END $$ LANGUAGE plpgsql");
+        jdbc.execute("CREATE TRIGGER us6_db_down BEFORE INSERT ON enforcement_notification FOR EACH ROW EXECUTE FUNCTION us6_db_down()");
+        try {
+            notify(FUNCTION_APP_USER, body).andExpect(status().isServiceUnavailable())
+                    .andExpect(jsonPath("$.error").value("UNAVAILABLE"));
+            assertThat(rowCounts()).containsExactly(before);
+        } finally {
+            jdbc.execute("DROP TRIGGER IF EXISTS us6_db_down ON enforcement_notification");
+            jdbc.execute("DROP FUNCTION IF EXISTS us6_db_down()");
+        }
+
+        final String first = notify(FUNCTION_APP_USER, body).andExpect(status().isAccepted()).andReturn().getResponse().getContentAsString();
+        final String repeat = notify(FUNCTION_APP_USER, body).andExpect(status().isAccepted()).andReturn().getResponse().getContentAsString();
+        assertThat(repeat).isEqualTo(first);
+        assertThat(notificationRepository.count()).isEqualTo(before[0] + 1);
+    }
+
     /** Notifications, notification NOWs and jobs: a rejected notification stores and queues nothing. */
     private long[] rowCounts() {
         return new long[] {notificationRepository.count(), notificationNowRepository.count(), jobsRepository.count()};

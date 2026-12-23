@@ -12,6 +12,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.http.HttpMethod.GET;
 import static org.springframework.http.HttpStatus.NOT_FOUND;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.header;
@@ -61,21 +62,24 @@ class ProsecutionCaseClientTest {
 
     // constitution IV: an error body can echo case data, so only the status is logged
     @Test
-    void failedLookupShouldNotLogTheErrorBody(final CapturedOutput output) {
+    // feature 008 (FR-020, R6; tasks T058): a 5xx throws, so the confirmation is retried, never read as "not enforcement"
+    void failedLookupShouldThrowAndNotLogTheErrorBody(final CapturedOutput output) {
         final RestClient.Builder builder = RestClient.builder();
         final MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
         final UUID caseId = UUID.randomUUID();
         server.expect(requestTo(BASE_URL + ProsecutionCaseClient.PROSECUTION_CASES_PATH + "/" + caseId))
                 .andRespond(withStatus(org.springframework.http.HttpStatus.INTERNAL_SERVER_ERROR).body("defendant Edward Harrison"));
 
-        assertThat(new ProsecutionCaseClient(builder, BASE_URL, CJSCPPUID).findByCaseId(caseId)).isEmpty();
+        assertThatThrownBy(() -> new ProsecutionCaseClient(builder, BASE_URL, CJSCPPUID).findByCaseId(caseId))
+                .isInstanceOf(ProgressionUnavailableException.class).hasMessageNotContaining("Edward");
         assertThat(output.getAll()).contains(caseId.toString()).contains("HTTP 500").doesNotContain("Edward")
                 .doesNotContain("at uk.gov.hmcts.cp.client.ProsecutionCaseClient.findByCaseId");
     }
 
     // a transport failure logs the case id and the exception class only: no message, root cause or stack trace
     @Test
-    void failedLookupWithoutHttpResponseShouldLogTheExceptionClassOnly(final CapturedOutput output) {
+    // feature 008 (R6): a timeout or transport error throws too
+    void failedLookupWithoutHttpResponseShouldThrowAndLogTheExceptionClassOnly(final CapturedOutput output) {
         final RestClient.Builder builder = RestClient.builder();
         final MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
         final UUID caseId = UUID.randomUUID();
@@ -84,7 +88,8 @@ class ProsecutionCaseClientTest {
                     throw new java.net.ConnectException("Connection refused");
                 });
 
-        assertThat(new ProsecutionCaseClient(builder, BASE_URL, CJSCPPUID).findByCaseId(caseId)).isEmpty();
+        assertThatThrownBy(() -> new ProsecutionCaseClient(builder, BASE_URL, CJSCPPUID).findByCaseId(caseId))
+                .isInstanceOf(ProgressionUnavailableException.class);
         assertThat(output.getAll())
                 .contains("Failed to look up prosecution case " + caseId + " from Progression: ResourceAccessException")
                 .doesNotContain("Connection refused")

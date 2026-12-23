@@ -2,6 +2,7 @@
   "description": "A group hearing mixing enforcement and other cases: one callback per enforcement case, in case order",
   "event": {
     "confirmedHearing": {
+      "id": "455d883a-6447-566c-b602-58affe6611fc",
       "courtCentre": {
         "code": "B01LY00"
       },

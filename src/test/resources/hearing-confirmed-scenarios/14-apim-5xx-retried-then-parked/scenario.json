@@ -1,0 +1,67 @@
+{
+  "description": "Feature 008 (Q5): the gateway cannot deliver the callback (503 LIBRA_NOT_DELIVERED, not delivered): retried after each back-off, then parked",
+  "event": {
+    "confirmedHearing": {
+      "id": "b77219ed-4698-5d33-8e99-1a27d0d0f5af",
+      "courtCentre": {
+        "code": "B01LY00"
+      },
+      "hearingDays": [
+        {
+          "sittingDay": "2026-07-15T09:30:00.000Z"
+        }
+      ],
+      "prosecutionCases": [
+        {
+          "id": "5b1f6c1e-1111-4a2b-9c3d-000000000001"
+        }
+      ]
+    },
+    "sendNotificationToParties": true
+  },
+  "progression": {
+    "5b1f6c1e-1111-4a2b-9c3d-000000000001": {
+      "ouCode": "GAPGD00",
+      "caseUrn": "12GD3456789"
+    }
+  },
+  "apim": {
+    "status": 503,
+    "body": "{\"error\":\"LIBRA_NOT_DELIVERED\",\"message\":\"Libra hearing-result call failed with HTTP 503\",\"details\":{\"libraStatus\":503,\"errorCode\":null,\"errorDescription\":null}}"
+  },
+  "expected": {
+    "callbacks": [
+      {
+        "caseUrn": "12GD3456789",
+        "courtHearingLocation": "B01LY00",
+        "dateOfHearing": "2026-07-15",
+        "timeOfHearing": "10:30"
+      },
+      {
+        "caseUrn": "12GD3456789",
+        "courtHearingLocation": "B01LY00",
+        "dateOfHearing": "2026-07-15",
+        "timeOfHearing": "10:30"
+      },
+      {
+        "caseUrn": "12GD3456789",
+        "courtHearingLocation": "B01LY00",
+        "dateOfHearing": "2026-07-15",
+        "timeOfHearing": "10:30"
+      },
+      {
+        "caseUrn": "12GD3456789",
+        "courtHearingLocation": "B01LY00",
+        "dateOfHearing": "2026-07-15",
+        "timeOfHearing": "10:30"
+      }
+    ],
+    "confirmations": {
+      "5b1f6c1e-1111-4a2b-9c3d-000000000001": {
+        "status": "PARKED",
+        "failureKind": "NOT_DELIVERED",
+        "lastError": "GATEWAY_NOT_DELIVERED_HTTP_503"
+      }
+    }
+  }
+}

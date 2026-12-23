@@ -1,0 +1,61 @@
+{
+  "description": "Feature 008 (US2): the first share is rejected (422) and parked; its reshare waits for it (FIRST_SHARE_IN_PROGRESS) and is parked too; once the data is fixed, support restarts both: the first share is sent once and published, and the reshare publishes its GOB data without contacting GOB",
+  "events": [
+    "events/hearing-resulted-enforcement.json",
+    "events/hearing-resulted-reshare.json"
+  ],
+  "referenceData": {
+    "11111111-1111-1111-1111-111111111111": "SC",
+    "22222222-2222-2222-2222-222222222222": {
+      "shortCode": "WC",
+      "libraCode": "DW"
+    }
+  },
+  "gateway": {
+    "status": 422,
+    "body": {
+      "error": "LIBRA_REJECTED",
+      "message": "Libra hearing-result call failed with HTTP 400",
+      "details": {
+        "libraStatus": 400,
+        "errorCode": "E400",
+        "errorDescription": null
+      }
+    }
+  },
+  "restart": {
+    "gateway": {
+      "status": 200,
+      "body": {
+        "caseUrn": "E012345678",
+        "timestamp": "2026-05-03T14:30:00Z",
+        "correlationId": "9f3d2e42-8d30-4d16-9dd6-6d4e26889d5c",
+        "nowsDataItems": {
+          "accountBalance": 125.5,
+          "accountNumber": "1234567890",
+          "accountWarrantNumber": "123/26/00001"
+        }
+      }
+    }
+  },
+  "expected": {
+    "gatewayPosts": 2,
+    "status": "SUCCEEDED",
+    "httpStatus": 200,
+    "attemptCount": 2,
+    "responsePayloadContains": [
+      "9f3d2e42-8d30-4d16-9dd6-6d4e26889d5c"
+    ],
+    "published": {
+      "events": 2,
+      "gobDataReusedPerEvent": [
+        false,
+        true
+      ]
+    },
+    "notificationStatuses": [
+      "PUBLISHED",
+      "PUBLISHED"
+    ]
+  }
+}

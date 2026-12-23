@@ -21,7 +21,8 @@ import java.time.Instant;
 
 /**
  * Error responses of the notification endpoint (feature 003 contract): 400 invalid body, 403 missing or not
- * allow-listed CJSCPPUID, 409 inconsistent repeat, 503 storage unavailable. Messages never echo payload values.
+ * allow-listed CJSCPPUID, 409 inconsistent repeat, 503 storage unavailable, 503 enforcement switched off (feature 008,
+ * FR-028). Messages never echo payload values.
  */
 @Slf4j
 @RestControllerAdvice(assignableTypes = EnforcementNotificationController.class)
@@ -69,6 +70,12 @@ public class NotificationExceptionHandler {
         TempPayloadLog.error("Enforcement notification not stored: {} - {} (rootCause={})", e.getClass().getSimpleName(),
                 e.getMessage(), NestedExceptionUtils.getMostSpecificCause(e).toString(), e);
         return error(HttpStatus.SERVICE_UNAVAILABLE, "UNAVAILABLE", "notification could not be stored; retry");
+    }
+
+    @ExceptionHandler(EnforcementDisabledException.class)
+    public ResponseEntity<ErrorResponse> disabled(final EnforcementDisabledException e) {
+        log.warn("Enforcement notification not accepted: enforcement is off (503)");
+        return error(HttpStatus.SERVICE_UNAVAILABLE, "ENFORCEMENT_DISABLED", e.getMessage());
     }
 
     private ResponseEntity<ErrorResponse> forbidden() {

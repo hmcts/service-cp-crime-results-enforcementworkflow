@@ -8,6 +8,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Profile;
 import org.springframework.jms.config.DefaultJmsListenerContainerFactory;
+import uk.gov.hmcts.cp.config.EnforcementFlag;
 
 /**
  * Listener container factory for {@link HearingConfirmedEventListener}, with its own JMS client id.
@@ -22,8 +23,8 @@ import org.springframework.jms.config.DefaultJmsListenerContainerFactory;
  * Feature 007: copied from the enforcement gateway's {@code HearingAllocationJmsConfig} (renamed for the workflow's
  * "hearing confirmed" naming). The client id comes from {@code cp.hearing-confirmed.client-id} (the intake's own,
  * research R2). As in the gateway, the container starts with Spring Boot's {@code spring.jms.listener.auto-startup}
- * ({@code ARTEMIS_LISTENER_ENABLED}; default true in the workflow), like the workflow's other listener. The umbrella
- * enforcement feature flag that will keep all CCT-1222 enforcement logic off until go-live is planned with feature 008.
+ * ({@code ARTEMIS_LISTENER_ENABLED}; default true in the workflow), like the workflow's other listener, and, since
+ * feature 008 (FR-028), only while the umbrella enforcement feature flag ({@link EnforcementFlag}) is on.
  */
 @Configuration
 @Profile("docker")
@@ -35,10 +36,13 @@ public class HearingConfirmedJmsConfig {
     public DefaultJmsListenerContainerFactory hearingConfirmedListenerContainerFactory(
             final DefaultJmsListenerContainerFactoryConfigurer configurer,
             final ConnectionFactory connectionFactory,
-            @Value("${cp.hearing-confirmed.client-id}") final String clientId) {
+            @Value("${cp.hearing-confirmed.client-id}") final String clientId,
+            final EnforcementFlag enforcement,
+            @Value("${spring.jms.listener.auto-startup:true}") final boolean listenerAutoStartup) {
         final DefaultJmsListenerContainerFactory factory = new DefaultJmsListenerContainerFactory();
         configurer.configure(factory, ConnectionFactoryUnwrapper.unwrapCaching(connectionFactory));
         factory.setClientId(clientId);
+        factory.setAutoStartup(listenerAutoStartup && enforcement.isEnabled());
         return factory;
     }
 }

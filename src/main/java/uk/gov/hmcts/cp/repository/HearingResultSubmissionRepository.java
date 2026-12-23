@@ -5,6 +5,7 @@ import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
+import uk.gov.hmcts.cp.entity.FailureKind;
 import uk.gov.hmcts.cp.entity.HearingResultSubmissionEntity;
 import uk.gov.hmcts.cp.entity.SubmissionStatus;
 
@@ -30,10 +31,14 @@ public interface HearingResultSubmissionRepository extends JpaRepository<Hearing
     @Query("select s.id from HearingResultSubmissionEntity s where s.status = :status and s.updatedAt < :cutoff order by s.updatedAt")
     List<UUID> findIdsByStatusUpdatedBefore(@Param("status") SubmissionStatus status, @Param("cutoff") Instant cutoff);
 
-    /** Moves a row to FAILED only while it is still SENDING, so a row that has just completed is never overwritten. */
+    /**
+     * Moves a row to FAILED only while it is still SENDING, so a row that has just completed is never overwritten. Feature
+     * 008: with its failure kind (outcome unknown).
+     */
     @Modifying
-    @Query("update HearingResultSubmissionEntity s set s.status = :failed, s.errorDetail = :detail, s.updatedAt = :now "
-            + "where s.id = :id and s.status = :sending")
+    @Query("update HearingResultSubmissionEntity s set s.status = :failed, s.errorDetail = :detail, s.failureKind = :kind, "
+            + "s.updatedAt = :now where s.id = :id and s.status = :sending")
     int failIfSending(@Param("id") UUID id, @Param("detail") String detail, @Param("now") Instant now,
-                      @Param("failed") SubmissionStatus failed, @Param("sending") SubmissionStatus sending);
+                      @Param("failed") SubmissionStatus failed, @Param("sending") SubmissionStatus sending,
+                      @Param("kind") FailureKind kind);
 }

@@ -2,6 +2,7 @@
   "description": "A multi-day hearing: the earliest sitting day is used, whatever the array order",
   "event": {
     "confirmedHearing": {
+      "id": "4920265c-daf6-5a7f-9ce9-062a9d013b26",
       "courtCentre": {
         "code": "B01LY00"
       },
