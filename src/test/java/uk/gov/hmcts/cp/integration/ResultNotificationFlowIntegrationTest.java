@@ -24,6 +24,7 @@ import uk.gov.hmcts.cp.service.ResultNotificationWaitSweeper;
 import java.util.UUID;
 
 import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
+import static com.github.tomakehurst.wiremock.client.WireMock.equalTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.get;
 import static com.github.tomakehurst.wiremock.client.WireMock.post;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
@@ -52,6 +53,9 @@ class ResultNotificationFlowIntegrationTest extends EmbeddedBrokerIntegrationTes
     private static final String DOC_GENERATOR_PATH =
             "/systemdocgenerator-command-api/command/api/rest/systemdocgenerator/documents/generate-document";
     private static final String ORIGINATING_SOURCE = "service-cp-crime-results-enforcementworkflow";
+    // CIMD-4831 confirmed this is the same enforcement-area lookup CIMD-4640 uses, by accountDivisionCode, not a
+    // separate /internal/{divisionCode} path; the team inbox is the area's own "email" field, not "teamEmail"
+    private static final String ENFORCEMENT_AREA_PATH = "/referencedata-query-api/query/api/rest/referencedata/enforcement-area";
     private static final String CPPNAME_DOCUMENT_AVAILABLE = "public.systemdocgenerator.events.document-available";
     private static final String CPPNAME_GENERATION_FAILED = "public.systemdocgenerator.events.generation-failed";
     // FR-020: materialId is generated at runtime, so the stub matches any UUID in the path
@@ -83,9 +87,10 @@ class ResultNotificationFlowIntegrationTest extends EmbeddedBrokerIntegrationTes
     @BeforeEach
     void stubFeature005Dependencies() {
         stubShortCode(TRIGGER_SHORT_CODE_DEFINITION_ID, "CW");
-        STUBS.stubFor(get(urlPathEqualTo("/reference-data-query-api/query/api/rest/enforcement-area/internal/123"))
+        STUBS.stubFor(get(urlPathEqualTo(ENFORCEMENT_AREA_PATH))
+                .withQueryParam("accountDivisionCode", equalTo("123"))
                 .willReturn(aResponse().withStatus(200).withHeader("Content-Type", "application/json")
-                        .withBody("{\"divisionCode\":\"123\",\"teamEmail\":\"enforcement-team@example.gov.uk\"}")));
+                        .withBody("{\"accountDivisionCode\":123,\"email\":\"enforcement-team@example.gov.uk\"}")));
         STUBS.stubFor(post(urlEqualTo(DOC_GENERATOR_PATH)).willReturn(aResponse().withStatus(202)));
         // FR-020: succeeds by default for every test; case_material_failure_should_not_affect_the_independent_email_dispatch
         // below overrides this to fail only the Case Material path
@@ -265,7 +270,8 @@ class ResultNotificationFlowIntegrationTest extends EmbeddedBrokerIntegrationTes
 
     @Test
     void inbox_not_found_should_be_parked_at_once_as_rejected() {
-        STUBS.stubFor(get(urlPathEqualTo("/reference-data-query-api/query/api/rest/enforcement-area/internal/123"))
+        STUBS.stubFor(get(urlPathEqualTo(ENFORCEMENT_AREA_PATH))
+                .withQueryParam("accountDivisionCode", equalTo("123"))
                 .willReturn(aResponse().withStatus(404)));
         final UUID triggerNotificationId = notifyShare(FIXTURE, "result-notif-inbox-not-found");
 

@@ -33,6 +33,108 @@
       "description": "CIMD-4640: accountDivisionCode of the defendant's enforcement area, resolved by the enforcement workflow from reference data (referencedata.query.enforcement-area) by the defendant's postcode, else by the hearing court's LJA, as the NOWS functions do for financialOrderDetails. Absent when reference data has no enforcement area for either. hearing-nows renders it as nowContent.enforcementFinancialOrderDetails.accountingDivisionCode",
       "type": "integer"
     },
+    "enforcementAreaDetails": {
+      "description": "CIMD-4831: the enforcement area's own contact and payment-queries details (email, phone, address, paymentQueriesAddress), resolved by the enforcement workflow from reference data (referencedata.query.enforcement-area) by accountingDivisionCode above. Absent when accountingDivisionCode is absent. hearing-nows renders it as nowContent.enforcementFinancialOrderDetails.enforcementAreaDetails",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string"
+        },
+        "phone": {
+          "type": "string"
+        },
+        "address": {
+          "type": "object",
+          "properties": {
+            "address1": {
+              "type": "string"
+            },
+            "address2": {
+              "type": "string"
+            },
+            "address3": {
+              "type": "string"
+            },
+            "address4": {
+              "type": "string"
+            },
+            "address5": {
+              "type": "string",
+              "maxLength": 35
+            },
+            "postcode": {
+              "type": "string"
+            },
+            "addressLine1Welsh": {
+              "type": "string",
+              "maxLength": 100
+            },
+            "addressLine2Welsh": {
+              "type": "string",
+              "maxLength": 100
+            },
+            "addressLine3Welsh": {
+              "type": "string",
+              "maxLength": 100
+            },
+            "addressLine4Welsh": {
+              "type": "string",
+              "maxLength": 100
+            },
+            "addressLine5Welsh": {
+              "type": "string",
+              "maxLength": 100
+            }
+          },
+          "additionalProperties": false
+        },
+        "paymentQueriesAddress": {
+          "type": "object",
+          "properties": {
+            "paymentQueriesAddress1": {
+              "type": "string"
+            },
+            "paymentQueriesAddress2": {
+              "type": "string"
+            },
+            "paymentQueriesAddress3": {
+              "type": "string"
+            },
+            "paymentQueriesAddress4": {
+              "type": "string"
+            },
+            "paymentQueriesAddress5": {
+              "type": "string"
+            },
+            "paymentQueriesPostcode": {
+              "type": "string"
+            },
+            "paymentQueriesAddress1Welsh": {
+              "type": "string",
+              "maxLength": 100
+            },
+            "paymentQueriesAddress2Welsh": {
+              "type": "string",
+              "maxLength": 100
+            },
+            "paymentQueriesAddress3Welsh": {
+              "type": "string",
+              "maxLength": 100
+            },
+            "paymentQueriesAddress4Welsh": {
+              "type": "string",
+              "maxLength": 100
+            },
+            "paymentQueriesAddress5Welsh": {
+              "type": "string",
+              "maxLength": 100
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
     "gobDataReused": {
       "type": "boolean"
     },

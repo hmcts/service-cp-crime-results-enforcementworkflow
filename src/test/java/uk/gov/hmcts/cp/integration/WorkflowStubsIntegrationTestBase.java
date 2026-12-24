@@ -93,8 +93,9 @@ public abstract class WorkflowStubsIntegrationTestBase extends IntegrationTestBa
         registry.add("cp.reference-data.base-url", STUBS::baseUrl);
         registry.add("cp.enforcement-gateway.base-url", STUBS::baseUrl);
         registry.add("cp.results.base-url", STUBS::baseUrl);
-        // feature 005: EnforcementAreaClient's team-inbox lookup also reuses cp.reference-data.base-url above (same
-        // host, not a separate target - contracts/enforcement-area.md), new path on the same WireMock server.
+        // feature 005: EnforcementAreaClient's team-inbox lookup also reuses cp.reference-data.base-url above - the
+        // same enforcement-area endpoint as CIMD-4640 (contracts/enforcement-area.md, confirmed by CIMD-4831), not a
+        // separate path or host.
         registry.add("cp.doc-generator.base-url", STUBS::baseUrl);
         // feature 005 FR-020: contracts/progression-court-document.md
         registry.add("cp.progression.base-url", STUBS::baseUrl);

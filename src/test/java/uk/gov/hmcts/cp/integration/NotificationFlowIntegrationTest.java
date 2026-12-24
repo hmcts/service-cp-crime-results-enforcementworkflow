@@ -228,10 +228,13 @@ class NotificationFlowIntegrationTest extends EmbeddedBrokerIntegrationTestBase 
         assertThat(notification.getStatus()).isEqualTo(NotificationStatus.PUBLISHED);
         assertThat(notification.getAccountingDivisionCode()).isEqualTo(26);
         STUBS.verify(1, postRequestedFor(urlEqualTo(GATEWAY_PATH)));
-        assertThat(STUBS.findAll(getRequestedFor(urlPathEqualTo(ENFORCEMENT_AREA)))).hasSize(2);
+        // 503 then the successful postcode lookup (stage 1), plus CIMD-4831's own accountDivisionCode lookup at publish
+        // time (stage 2, unstubbed here so WireMock answers 404: no enforcementAreaDetails, published without it)
+        assertThat(STUBS.findAll(getRequestedFor(urlPathEqualTo(ENFORCEMENT_AREA)))).hasSize(3);
         assertThat(publishedGobDataEvents()).singleElement().satisfies(event -> {
             assertThat(GobDataEventContract.violations(event)).isEmpty();
             assertThat(Fixtures.MAPPER.readTree(event).path("accountingDivisionCode").asInt()).isEqualTo(26);
+            assertThat(event).doesNotContain("enforcementAreaDetails");
         });
         assertThat(repository.findByCorrelationId(notification.getId())).singleElement()
                 .satisfies(row -> assertThat(row.getStatus()).isEqualTo(SubmissionStatus.SUCCEEDED));

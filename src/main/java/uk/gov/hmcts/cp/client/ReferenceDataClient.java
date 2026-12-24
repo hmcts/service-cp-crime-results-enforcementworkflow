@@ -31,6 +31,11 @@ import java.util.concurrent.ConcurrentHashMap;
  * postcode or by an LJA's national court code, as the NOWS functions do. Those lookups are not cached and never log the
  * url, the query or the reply: the query carries the defendant's postcode (FR-017).
  * <p>
+ * {@link #findEnforcementAreaDetails} resolves the same {@code enforcement_area} by {@code accountDivisionCode} instead
+ * (the vendor's {@code .v2} media type, CIMD-4831): the enforcement area's email, phone, address and payment-queries
+ * address, used both to complete the NOWS GOB-data event and to resolve the feature 005 (CIMD-4543) enforcement-team
+ * inbox - there is no separate team-inbox lookup or {@code teamEmail} field; both read this one response.
+ * <p>
  * CIMD-4256: {@link #findResultDefinition} exposes the whole result definition (not just {@code shortCode}), so
  * {@code resultDefinitionGroup}, a direct {@code enforcerCode} and {@code prompts} can be read from the same cached
  * call; {@link #findFixedListCode} resolves a prompt's captured label to its fixed-list {@code code} via
@@ -46,8 +51,10 @@ public class ReferenceDataClient {
     private static final String ACCEPT_RESULT_DEFINITION = "application/vnd.referencedata.get-result-definition+json";
     /* default */ static final String ENFORCEMENT_AREA_PATH = "/referencedata-query-api/query/api/rest/referencedata/enforcement-area";
     private static final String ACCEPT_ENFORCEMENT_AREA = "application/vnd.referencedata.query.enforcement-area+json";
+    private static final String ACCEPT_ENFORCEMENT_AREA_V2 = "application/vnd.referencedata.query.enforcement-area.v2+json";
     private static final String BY_POSTCODE = "postcode";
     private static final String BY_LJA_CODE = "localJusticeAreaNationalCourtCode";
+    private static final String BY_ACCOUNT_DIVISION_CODE = "accountDivisionCode";
 
     /* default */ static final String COURTROOM_MAPPINGS_PATH = "/referencedata-query-api/query/api/rest/referencedata/police-opt-courtroom-mappings";
     private static final String ACCEPT_COURTROOM_OU_CODE = "application/vnd.referencedata.query.get.police-opt-courtroom-ou-courtroom-code+json";
@@ -173,6 +180,36 @@ public class ReferenceDataClient {
             throw new EnforcementAreaUnavailableException(parameter, e);
         }
         return code;
+    }
+
+    /**
+     * The enforcement area's details (email, phone, address, payment-queries address) by its {@code accountDivisionCode}
+     * (CIMD-4831), the vendor's {@code .v2} media type - or empty when reference data has none for it (404, or 400 for a
+     * division code it does not accept). Also used to resolve the feature 005 (CIMD-4543) enforcement-team inbox
+     * ({@link EnforcementAreaDetails#email()}); not cached (the result-definition cache pattern does not fit a lookup
+     * this infrequent).
+     *
+     * @throws EnforcementAreaUnavailableException when reference data fails or can't be reached
+     */
+    public Optional<EnforcementAreaDetails> findEnforcementAreaDetails(final int accountDivisionCode) {
+        Optional<EnforcementAreaDetails> details;
+        try {
+            final EnforcementAreaDetails area = restClient.get()
+                    .uri(uri -> uri.path(ENFORCEMENT_AREA_PATH).queryParam(BY_ACCOUNT_DIVISION_CODE, "{value}").build(accountDivisionCode))
+                    .header(ACCEPT_HEADER, ACCEPT_ENFORCEMENT_AREA_V2)
+                    .header(CJSCPPUID_HEADER, cjscppuid)
+                    .retrieve()
+                    .body(EnforcementAreaDetails.class);
+            details = Optional.ofNullable(area);
+        } catch (HttpClientErrorException.NotFound | HttpClientErrorException.BadRequest e) {
+            log.info("No enforcement area in reference data by accountDivisionCode (HTTP {})", e.getStatusCode().value());
+            details = Optional.empty();
+        } catch (RestClientException e) {
+            // the exception class only: its message can quote the url, which carries the division code
+            log.warn("Enforcement area lookup by accountDivisionCode failed ({})", e.getClass().getSimpleName());
+            throw new EnforcementAreaUnavailableException(BY_ACCOUNT_DIVISION_CODE, e);
+        }
+        return details;
     }
 
     /**
