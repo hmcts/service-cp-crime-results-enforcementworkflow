@@ -166,7 +166,7 @@ introduced beyond what the template already defines); this feature only adds fil
 
 | # | Dependency | Needed for | Owner |
 |---|---|---|---|
-| D1 | `enforcement_area` REST contract (path, request/response shape) published for CIMD-4389 | `EnforcementAreaClient` finalisation | Reference-data team |
+| D1 | ~~`enforcement_area` REST contract (path, request/response shape) published for CIMD-4389~~ — **closed**: CIMD-4831 confirmed it is the same `enforcement_area` lookup `ReferenceDataClient` already uses for CIMD-4640, by `accountDivisionCode`, `.v2` media type, `email` field (no separate path or `teamEmail`); `EnforcementAreaClient`/`contracts/enforcement-area.md` updated to match | `EnforcementAreaClient` finalisation | Reference-data team |
 | D2 | ADR recording whether `result_short_codes` (offence wording + prompt values) at rest requires encryption/retention treatment, per constitution IV | First real-environment write to `enforcement_result_notification` | Architect / IA, before go-live |
 | D3 | Workload Identity RBAC role assignment on the new Blob container and the `ng-send-email`/`enforcementworkflow-notification-result` Service Bus queues | Deployment to any real environment | Developer / platform |
 | D4 | `team/CHD-2786` (`cpp-context-system-doc-generator`) merged to `main` and deployed | PDF rendering go-live (spec.md Assumptions) | System Doc Generator team |

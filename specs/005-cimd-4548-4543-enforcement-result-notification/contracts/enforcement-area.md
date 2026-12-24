@@ -1,51 +1,49 @@
-# Contract: `enforcement_area` reference-data lookup (CIMD-4389) — OPEN DEPENDENCY, not yet confirmed
+# Contract: `enforcement_area` reference-data lookup (CIMD-4389 / CIMD-4831) — CONFIRMED
 
-**This is not a confirmed contract.** No contract document, OpenAPI spec, or schema for this lookup has been
-published anywhere this feature's research could find. CIMD-4389 (the ticket referenced by spec.md's Terms
-section for "Division Code") is the only named source, and it has not been read as part of this feature's
-research — only referenced. Everything below is this feature's own assumption of the shape it needs, written so
-`EnforcementAreaClient` has something concrete to implement against, per constitution Principle IX ("an open
-business or contract question MUST NOT block an iteration silently... recorded as an explicit assumption with
-safe interim behaviour... with a named owner"). **Owner: the reference-data team (plan.md Dependency D1).**
-Confirm this shape against the real contract before `EnforcementAreaClient` is considered final — do not ship
-against this assumption unconfirmed.
+This dependency is no longer open. CIMD-4831 (the ticket that added a full enforcement-area query to reference
+data) confirmed the shape, and `EnforcementAreaClient` and `ReferenceDataClient` were updated to match it. The
+request path, response field and error handling this file previously *assumed* (`GET
+.../enforcement-area/internal/{divisionCode}`, a `teamEmail` field) do not exist and were never implemented against;
+they are replaced below by the real contract.
 
-## Assumed request
+## Request
 
-`GET` by Division Code (the locally-derived prefix of `relatedReferenceNumber` — research.md R6), analogous to
-`ReferenceDataClient`'s existing `GET /result-definitions/{id}` pattern in this codebase
-(`src/main/java/uk/gov/hmcts/cp/client/ReferenceDataClient.java`):
+`GET` by Division Code, the same `enforcement_area` endpoint {@link uk.gov.hmcts.cp.client.ReferenceDataClient}
+already uses for CIMD-4640 (`findAccountDivisionCodeByPostcode`/`findAccountDivisionCodeByLjaCode`) - not a separate
+target system or a separate path:
 
 ```text
-GET {ENFORCEMENT_AREA_URL}/reference-data-query-api/query/api/rest/enforcement-area/internal/{divisionCode}
+GET {ENFORCEMENT_AREA_URL}/referencedata-query-api/query/api/rest/referencedata/enforcement-area?accountDivisionCode={divisionCode}
+Accept: application/vnd.referencedata.query.enforcement-area.v2+json
+CJSCPPUID: {cjscppuid}
 ```
 
-(The exact path is a placeholder following this codebase's existing reference-data URL convention — not
-confirmed.)
+`accountDivisionCode` is only honoured when neither `postcode` nor `localJusticeAreaNationalCourtCode` is also
+supplied (cpp-context-reference-data's `EnforcementAreaQueryView.getEnforcementArea`); this client never supplies
+either of those alongside it.
 
-## Assumed response
+## Response (fields this feature reads)
 
-| Field | Assumed meaning | Used by this feature? |
+| Field | Meaning | Used by this feature? |
 |---|---|---|
-| `divisionCode` | echo of the lookup key | No — never trusted back as authoritative; `area` is always computed locally from the Confiscation set (FR-003) |
-| `teamEmail` | the resolved team inbox address | Yes — `team_email` on `enforcement_result_notification` |
-| `areaLabel` (if present) | a human label, e.g. "Enforcement"/"Confiscation" | No — FR-003 explicitly requires CP to compute area from the Confiscation Division Code set itself, never to trust this field |
+| `email` | the enforcement area's own contact email | Yes - this *is* the team inbox address (`team_email` on `enforcement_result_notification`); reference data has no separate `teamEmail` field |
+| `accountDivisionCode` | echo of the lookup key | No - never trusted back as authoritative; `area` is always computed locally from the Confiscation Division Code set (FR-003) |
 
-## Assumed error handling (mirrors `ReferenceDataClient`'s existing pattern)
+Every other field in the v2 response (phone, address, payment-queries address, bank details, `ncesArea`,
+`ncesNotificationEmail`, `areaName`, ...) is read by `service-cp-crime-results-enforcementworkflow` for CIMD-4831's
+`enforcementAreaDetails` (a different feature, same lookup) but not by feature 005.
+
+## Error handling (mirrors `ReferenceDataClient`'s existing pattern)
 
 | Outcome | Handling |
 |---|---|
-| 404 / confirmed no match | `Optional.empty()` → row transitions to `INBOX_NOT_FOUND` (FR-006), not cached |
-| Any other HTTP error, timeout, connection failure | `EnforcementAreaUnavailableException` (unchecked) → **transient**, retried like every other external call in this codebase — must **not** collapse into `INBOX_NOT_FOUND`, which is reserved for a confirmed no-match only |
+| 404 / 400 (confirmed no match, or an enforcement area found with no usable email) | `Optional.empty()` → row transitions to `INBOX_NOT_FOUND` (FR-006), not cached |
+| Any other HTTP error, timeout, connection failure | `EnforcementAreaUnavailableException` (unchecked, the same CIMD-4640 class - no longer a separate `TeamInboxUnavailableException`) → **transient**, retried like every other external call in this codebase - must **not** collapse into `INBOX_NOT_FOUND` |
 
-## What is genuinely unknown (do not guess further than this document already has)
+## History
 
-- The real request path, query parameters, and response field names.
-- Whether the lookup is keyed by Division Code at all, or by some other field this feature doesn't yet know
-  about.
-- Whether there is a bulk/list variant (this feature only ever needs one Division Code per call).
-- Rate limits, caching guidance, or an SLA.
-
-If CIMD-4389 or an existing contract/OpenAPI spec for this lookup is found before implementation starts, replace
-this entire file's content with the real contract — do not merge the assumption and the confirmed contract
-together.
+Superseded content kept for context only: this file originally documented an *assumed, unconfirmed* shape
+(`/enforcement-area/internal/{divisionCode}`, `teamEmail`) per constitution Principle IX, with the reference-data
+team named as owner of resolving it (plan.md Dependency D1). That assumption was replaced wholesale once CIMD-4831
+confirmed the real contract above - it was never a partial match to be merged, so nothing of the old assumption
+carries forward.

@@ -4,6 +4,8 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.JsonNode;
+import uk.gov.hmcts.cp.client.EnforcementAreaDetails;
+import uk.gov.hmcts.cp.client.ReferenceDataClient;
 import uk.gov.hmcts.cp.entity.EnforcementNotificationEntity;
 import uk.gov.hmcts.cp.entity.EnforcementNotificationNowEntity;
 import uk.gov.hmcts.cp.entity.FailedStage;
@@ -25,7 +27,8 @@ import static uk.gov.hmcts.cp.service.NotificationTasks.PUBLISH_GOB_DATA;
 /**
  * Stage 2 of a notification (feature 003, US1, FR-012, research R12): builds the GOB data event from the source
  * submission (GOB's {@code nowsDataItems} verbatim, the account number sent to GOB), the accounting division code
- * stage 1 resolved (CIMD-4640) and the notification's NOW requests of the selected defendant, and publishes it. GOB is
+ * stage 1 resolved (CIMD-4640), that division code's full enforcement area details freshly resolved from reference
+ * data (CIMD-4831) and the notification's NOW requests of the selected defendant, and publishes it. GOB is
  * never contacted here, so a retry or replay is safe; hearing-nows ignores a repeated request id (constitution V 1.2.1). Nothing publishable (no NOW request for the selected defendant,
  * no readable GOB data) ends {@link NotificationStatus#PUBLISH_REJECTED}. Logs carry ids only.
  */
@@ -39,6 +42,7 @@ public class PublishGobDataTask implements ExecutableTask {
     private final NowsHandoverPayloadBuilder payloadBuilder;
     private final GobDataEventPublisher publisher;
     private final NotificationRetries retries;
+    private final ReferenceDataClient referenceDataClient;
 
     // a failure anywhere in the stage (also reading or updating the notification) is retried, then stored (FR-015): an
     // exception escaping to cp-task-manager on the last attempt would leave a job that never runs again
@@ -101,8 +105,13 @@ public class PublishGobDataTask implements ExecutableTask {
             TempPayloadLog.warn("Stage 2 PUBLISH for notification {} rejected: {}", id, reason);
         } else {
             try {
+                // CIMD-4831: re-resolved at publish time from the division code stage 1 already found - a GET, safe to
+                // retry, so there is nothing to keep alongside accountingDivisionCode on the notification itself
+                final Integer accountingDivisionCode = notification.getAccountingDivisionCode();
+                final EnforcementAreaDetails enforcementAreaDetails = accountingDivisionCode == null ? null
+                        : referenceDataClient.findEnforcementAreaDetails(accountingDivisionCode).orElse(null);
                 final UUID messageId = publisher.publish(payloadBuilder.build(notification.getHearingId(), nows, accountNumber.get(),
-                        notification.getAccountingDivisionCode(), nowsDataItems.get(), Boolean.TRUE.equals(notification.getGobDataReused()),
+                        accountingDivisionCode, enforcementAreaDetails, nowsDataItems.get(), Boolean.TRUE.equals(notification.getGobDataReused()),
                         source.get().getSharedTime()));
                 store.markFinal(id, NotificationStatus.PUBLISHED, null);
                 log.info("Notification {}: GOB data published for {} NOW request(s) (message {}, reused {})", id, nows.size(),

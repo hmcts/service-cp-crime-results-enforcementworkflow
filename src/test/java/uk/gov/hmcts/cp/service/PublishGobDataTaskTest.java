@@ -8,6 +8,8 @@ import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.jms.UncategorizedJmsException;
 import tools.jackson.databind.node.ObjectNode;
+import uk.gov.hmcts.cp.client.EnforcementAreaDetails;
+import uk.gov.hmcts.cp.client.ReferenceDataClient;
 import uk.gov.hmcts.cp.config.NotificationProperties;
 import uk.gov.hmcts.cp.entity.EnforcementNotificationEntity;
 import uk.gov.hmcts.cp.entity.EnforcementNotificationNowEntity;
@@ -48,8 +50,9 @@ class PublishGobDataTaskTest {
 
     private final NotificationStore store = mock(NotificationStore.class);
     private final GobDataEventPublisher publisher = mock(GobDataEventPublisher.class);
+    private final ReferenceDataClient referenceDataClient = mock(ReferenceDataClient.class);
     private final PublishGobDataTask task = new PublishGobDataTask(store, new NowsHandoverPayloadBuilder(), publisher,
-            new NotificationRetries(new NotificationProperties(), store, new JobParking(new SimpleMeterRegistry())));
+            new NotificationRetries(new NotificationProperties(), store, new JobParking(new SimpleMeterRegistry())), referenceDataClient);
 
     @Test
     void ready_gob_data_should_be_published_for_the_selected_defendants_requests_only() {
@@ -188,6 +191,10 @@ class PublishGobDataTaskTest {
         when(store.find(ID)).thenReturn(Optional.of(stored));
         when(store.nowsOf(ID)).thenReturn(List.of(new EnforcementNotificationNowEntity(REQUEST_ID, ID, MASTER_DEFENDANT_ID)));
         when(store.submission(SUBMISSION_ID)).thenReturn(Optional.of(submission("{\"nowsDataItems\":{\"accountBalance\":125.50}}")));
+        // CIMD-4831: re-resolved at publish time from the stored division code, not kept alongside it
+        when(referenceDataClient.findEnforcementAreaDetails(26)).thenReturn(Optional.of(new EnforcementAreaDetails(
+                "team@example.gov.uk", null, null, null, null, null, null, null, null, null, null, null, null, null,
+                null, null, null, null, null, null, null, null, null, null)));
         final ArgumentCaptor<ObjectNode> payload = ArgumentCaptor.forClass(ObjectNode.class);
         when(publisher.publish(payload.capture())).thenReturn(UUID.randomUUID());
 
@@ -197,9 +204,47 @@ class PublishGobDataTaskTest {
         assertThat(payload.getValue().path("hearingId").asString()).isEqualTo(stored.getHearingId().toString());
         assertThat(payload.getValue().path("sharedTime").asString()).isEqualTo("2026-05-03T14:30:00Z");
         assertThat(payload.getValue().path("gobDataReused").asBoolean()).isFalse();
+        assertThat(payload.getValue().path("enforcementAreaDetails").path("email").asString()).isEqualTo("team@example.gov.uk");
         assertThat(GobDataEventContract.violations(NowsHandoverPayloadBuilder.write(payload.getValue()))).isEmpty();
         assertThat(NowsHandoverPayloadBuilder.write(payload.getValue())).contains("\"nowsDataItems\":{\"accountBalance\":125.50}");
         verify(store).markFinal(ID, NotificationStatus.PUBLISHED, null);
+    }
+
+    // CIMD-4831: a division code with no enforcement area in reference data (or none resolved yet) publishes the
+    // event without enforcementAreaDetails, same as having no accounting division code at all
+    @Test
+    void division_code_with_no_enforcement_area_should_publish_the_event_without_details() {
+        final EnforcementNotificationEntity stored = notification(NotificationStatus.SUBMITTED);
+        stored.setAccountingDivisionCode(99);
+        when(store.find(ID)).thenReturn(Optional.of(stored));
+        when(store.nowsOf(ID)).thenReturn(List.of(new EnforcementNotificationNowEntity(REQUEST_ID, ID, MASTER_DEFENDANT_ID)));
+        when(store.submission(SUBMISSION_ID)).thenReturn(Optional.of(submission("{\"nowsDataItems\":{}}")));
+        when(referenceDataClient.findEnforcementAreaDetails(99)).thenReturn(Optional.empty());
+        final ArgumentCaptor<ObjectNode> payload = ArgumentCaptor.forClass(ObjectNode.class);
+        when(publisher.publish(payload.capture())).thenReturn(UUID.randomUUID());
+
+        task.execute(info(3));
+
+        assertThat(payload.getValue().has("enforcementAreaDetails")).isFalse();
+        verify(store).markFinal(ID, NotificationStatus.PUBLISHED, null);
+    }
+
+    // a transient reference-data failure resolving enforcementAreaDetails must retry stage 2, never publish without it
+    @Test
+    void enforcement_area_lookup_failure_should_be_retried_not_published() {
+        final EnforcementNotificationEntity stored = notification(NotificationStatus.SUBMITTED);
+        stored.setAccountingDivisionCode(26);
+        when(store.find(ID)).thenReturn(Optional.of(stored));
+        when(store.nowsOf(ID)).thenReturn(List.of(new EnforcementNotificationNowEntity(REQUEST_ID, ID, MASTER_DEFENDANT_ID)));
+        when(store.submission(SUBMISSION_ID)).thenReturn(Optional.of(submission("{\"nowsDataItems\":{}}")));
+        when(referenceDataClient.findEnforcementAreaDetails(26)).thenThrow(
+                new uk.gov.hmcts.cp.client.EnforcementAreaUnavailableException("accountDivisionCode", new RuntimeException("HTTP 503")));
+
+        final ExecutionInfo next = task.execute(info(2));
+
+        assertThat(next.isShouldRetry()).isTrue();
+        verify(publisher, never()).publish(any());
+        verify(store, never()).markFinal(any(), any(), any());
     }
 
     @Test
