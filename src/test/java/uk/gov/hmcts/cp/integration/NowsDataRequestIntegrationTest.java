@@ -36,6 +36,21 @@ class NowsDataRequestIntegrationTest extends WorkflowStubsIntegrationTestBase {
     }
 
     @Test
+    void enfcollo_should_request_the_same_items_as_its_libra_code_collo() {
+        // CIMD-4835: ENFCOLLO is CP's own shortCode (libraCode COLLO, CIMD-4594), resolved separately from COLLO -
+        // before CIMD-4835 it had no row of its own, so no nowsDataRequest was sent at all.
+        processWithFreshDefinitionIds("hearing-resulted-enforcement-enfcollo.json");
+
+        final String body = singlePost().getBodyAsString();
+        final JsonNode root = PayloadJson.MAPPER.readTree(body);
+        assertThat(root.path("results").get(0).path("resultCode").asString()).isEqualTo("COLLO");
+        final JsonNode items = root.path("nowsDataRequest").path("nowsDataItems");
+        assertThat(items.valueStream().map(item -> item.path("name").asString()).toList()).containsExactlyInAnyOrder(
+                "Account Number", "Account Balance", "Account Offences and Penalties", "Account Terms to Pay");
+        assertThat(LibraContract.hearingResultedRequestViolations(body)).isEmpty();
+    }
+
+    @Test
     void codes_without_a_table_row_should_send_no_nows_data_request() {
         processWithFreshDefinitionIds("hearing-resulted-enforcement-unmapped-nows-codes.json"); // NOENF + WWDN
 

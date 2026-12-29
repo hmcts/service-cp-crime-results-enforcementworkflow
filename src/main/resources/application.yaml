@@ -185,6 +185,10 @@ cp:
       # on this - every other code's NOW needs the account number, so this may be a gap in the table, not intentional.
       CLAMPS: [Account Offences and Penalties, Defendant Account]
       COLLO: [Account Number, Account Balance, Account Offences and Penalties, Account Terms to Pay]
+      # CIMD-4835/CIMD-4594: ENFCOLLO is COLLO's Enforcement-only clone (same libraCode COLLO, CIMD-4226's NOWS
+      # metadata reuses COLLO's FCOLLO template), so it needs the same NOWs data items as COLLO here - this map is
+      # keyed by CP shortCode, not libraCode, so COLLO's own row does not cover results CP resulted as ENFCOLLO.
+      ENFCOLLO: [Account Number, Account Balance, Account Offences and Penalties, Account Terms to Pay]
       CW: [Account Number, Account Warrant Number, Account Offences and Penalties]
       CWN: [Account Number, Account Balance, Account Terms to Pay]
       FIDIC: [Account Number, Account Offences and Penalties]
