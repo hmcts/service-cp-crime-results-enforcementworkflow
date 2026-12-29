@@ -77,6 +77,23 @@ public class HearingResultProperties {
      */
     private String enforcerCodePromptReference = "enforcerCode";
 
+    /**
+     * CIMD-4836/CIMD-4249: prompt references {@code employerDetails} is read from, on whichever result's captured
+     * {@code judicialResultPrompts} happen to carry them (no CP shortCode list is kept here, mirroring
+     * {@link #enforcerCodeResultDefinitionGroup} above). Email and telephone are left empty until reference data
+     * confirms their own reference (AC6/AC7A-AC7B of CIMD-4249): never guessed (constitution IX).
+     */
+    private List<String> employerNamePromptReferences = new ArrayList<>(List.of("employerorganisationnameOrganisationName"));
+    private List<String> employerReferencePromptReferences = new ArrayList<>(List.of("employerReferenceNumber"));
+    private List<String> employerAddress1PromptReferences = new ArrayList<>(List.of("employerorganisationnameAddress1"));
+    private List<String> employerAddress2PromptReferences = new ArrayList<>(List.of("employerorganisationnameAddress2"));
+    private List<String> employerAddress3PromptReferences = new ArrayList<>(List.of("employerorganisationnameAddress3"));
+    private List<String> employerAddress4PromptReferences = new ArrayList<>(List.of("employerorganisationnameAddress4"));
+    private List<String> employerAddress5PromptReferences = new ArrayList<>(List.of("employerorganisationnameAddress5"));
+    private List<String> employerPostcodePromptReferences = new ArrayList<>(List.of("employerorganisationnamePostCode"));
+    private List<String> employerEmailPromptReferences = new ArrayList<>();
+    private List<String> employerTelephonePromptReferences = new ArrayList<>();
+
     /** A SENDING row older than this is stale and is marked FAILED (INTERRUPTED), never resent (research.md R19). */
     private Duration staleSendingThreshold = Duration.ofMinutes(5);
 
