@@ -111,14 +111,17 @@
             "masterDefendantId": "5a7d2c91-6e3b-4f0a-8c4d-2b9e1f6a3d70",
             "legalEntityDefendant": {
               "organisation": {
-                "name": "Acme Haulage Ltd",
+                "name": "ABC Trading Company Ltd",
                 "address": {
-                  "address1": "Unit 7 Dock Road",
-                  "address3": "London",
-                  "postcode": "E16 1AA"
+                  "address1": "ABC Business Centre",
+                  "address2": "Unit 10",
+                  "address3": "Industrial Estate",
+                  "address4": "Croydon",
+                  "address5": "Surrey",
+                  "postcode": "CR0 4WZ"
                 },
                 "contact": {
-                  "work": "02079460000"
+                  "work": "02099887766"
                 }
               }
             }
