@@ -60,9 +60,34 @@ class EmployerDetailsMapperTest {
         });
     }
 
-    // CIMD-4249 AC1: employerName, employerReference and employerAddress1 are mandatory in the block
+    // employerName and employerAddress1 are mandatory in the block (result-definitions/464 and /1121:
+    // resultPromptRuleMags "mandatory" on both AEOC and ENFAEOC)
     @Test
-    void missing_a_mandatory_field_should_leave_the_block_out() {
+    void missing_employer_name_should_leave_the_block_out() {
+        final EmployerDetailsMapper mapper = new EmployerDetailsMapper(configured());
+        final ResolvedResult result = result("ENFAEOC", prompt("employerorganisationnameAddress1", "emp add1"));
+        // employerorganisationnameOrganisationName not captured
+
+        final Optional<EmployerDetails> details = mapper.map(codes(result));
+
+        assertThat(details).isEmpty();
+    }
+
+    @Test
+    void missing_employer_address1_should_leave_the_block_out() {
+        final EmployerDetailsMapper mapper = new EmployerDetailsMapper(configured());
+        final ResolvedResult result = result("ENFAEOC", prompt("employerorganisationnameOrganisationName", "test employer"));
+        // employerorganisationnameAddress1 not captured
+
+        final Optional<EmployerDetails> details = mapper.map(codes(result));
+
+        assertThat(details).isEmpty();
+    }
+
+    // employerReferenceNumber is optional (resultPromptRuleMags/resultPromptRule "optional" on both result
+    // definitions): missing it still sends the rest of the block, unlike employerName/employerAddress1 above.
+    @Test
+    void missing_employer_reference_should_still_send_the_block() {
         final EmployerDetailsMapper mapper = new EmployerDetailsMapper(configured());
         final ResolvedResult result = result("ENFAEOC",
                 prompt("employerorganisationnameOrganisationName", "test employer"),
@@ -71,7 +96,30 @@ class EmployerDetailsMapperTest {
 
         final Optional<EmployerDetails> details = mapper.map(codes(result));
 
-        assertThat(details).isEmpty();
+        assertThat(details).hasValueSatisfying(employer -> {
+            assertThat(employer.getEmployerName()).isEqualTo("test employer");
+            assertThat(employer.getEmployerAddress1()).isEqualTo("emp add1");
+            assertThat(employer.getEmployerReference()).isNull();
+        });
+    }
+
+    // AEOC's own result definition (result-definitions/464) uses a different reference string than its ENFAEOC
+    // clone (result-definitions/1121) for the same NAMEADDRESS-derived field - both must be recognised.
+    @Test
+    void aeocs_own_prompt_references_should_also_be_recognised() {
+        final EmployerDetailsMapper mapper = new EmployerDetailsMapper(configured());
+        final ResolvedResult result = result("AEOC",
+                prompt("employerOrganisationName", "test employer"),
+                prompt("employerAddress1", "emp add1"),
+                prompt("employerPostCode", "TA1 1AT"));
+
+        final Optional<EmployerDetails> details = mapper.map(codes(result));
+
+        assertThat(details).hasValueSatisfying(employer -> {
+            assertThat(employer.getEmployerName()).isEqualTo("test employer");
+            assertThat(employer.getEmployerAddress1()).isEqualTo("emp add1");
+            assertThat(employer.getEmployerPostcode()).isEqualTo("TA1 1AT");
+        });
     }
 
     // CIMD-4249 AC3: employerName truncated to 35 characters

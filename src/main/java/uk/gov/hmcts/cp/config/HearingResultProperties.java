@@ -78,20 +78,28 @@ public class HearingResultProperties {
     private String enforcerCodePromptReference = "enforcerCode";
 
     /**
-     * CIMD-4836/CIMD-4249: the prompt reference {@code employerDetails} is read from, on whichever result's captured
-     * {@code judicialResultPrompts} happen to carry it (no CP shortCode list is kept here, mirroring
-     * {@link #enforcerCodeResultDefinitionGroup} above). Email and telephone are left null until reference data
-     * confirms their own reference (AC6/AC7A-AC7B of CIMD-4249): never guessed (constitution IX).
+     * CIMD-4836/CIMD-4249: prompt references {@code employerDetails} is read from, on whichever result's captured
+     * {@code judicialResultPrompts} happen to carry them (no CP shortCode list is kept here, mirroring
+     * {@link #enforcerCodeResultDefinitionGroup} above). Each NAMEADDRESS-derived field needs a list, not a single
+     * value: the cpp.static-data.patches feature/CRA-435 reference-data patches show AEOC's own result definition
+     * (result-definitions/464) and its Enforcement clone ENFAEOC (result-definitions/1121) use two different
+     * {@code reference} strings for the same logical field (e.g. {@code employerOrganisationName} vs
+     * {@code employerorganisationnameOrganisationName}) - only the plain TXT prompt {@code employerReferenceNumber}
+     * is identical across both, so it alone is a single value. Email is left empty even though both result
+     * definitions do define it ({@code employerEmailAddress1/2} / {@code employerorganisationnameEmailAddress1/2}):
+     * both are marked {@code "hidden": true}, so no CP resulting screen can ever capture a value for them today -
+     * wiring up a prompt nobody can populate would be pointless, not merely cautious. Telephone has no prompt at
+     * all in either result definition: never guessed (constitution IX).
      */
-    private String employerNamePromptReference = "employerorganisationnameOrganisationName";
+    private List<String> employerNamePromptReferences = new ArrayList<>(List.of("employerOrganisationName", "employerorganisationnameOrganisationName"));
     private String employerReferencePromptReference = "employerReferenceNumber";
-    private String employerAddress1PromptReference = "employerorganisationnameAddress1";
-    private String employerAddress2PromptReference = "employerorganisationnameAddress2";
-    private String employerAddress3PromptReference = "employerorganisationnameAddress3";
-    private String employerAddress4PromptReference = "employerorganisationnameAddress4";
-    private String employerAddress5PromptReference = "employerorganisationnameAddress5";
-    private String employerPostcodePromptReference = "employerorganisationnamePostCode";
-    private String employerEmailPromptReference;
+    private List<String> employerAddress1PromptReferences = new ArrayList<>(List.of("employerAddress1", "employerorganisationnameAddress1"));
+    private List<String> employerAddress2PromptReferences = new ArrayList<>(List.of("employerAddress2", "employerorganisationnameAddress2"));
+    private List<String> employerAddress3PromptReferences = new ArrayList<>(List.of("employerAddress3", "employerorganisationnameAddress3"));
+    private List<String> employerAddress4PromptReferences = new ArrayList<>(List.of("employerAddress4", "employerorganisationnameAddress4"));
+    private List<String> employerAddress5PromptReferences = new ArrayList<>(List.of("employerAddress5", "employerorganisationnameAddress5"));
+    private List<String> employerPostcodePromptReferences = new ArrayList<>(List.of("employerPostCode", "employerorganisationnamePostCode"));
+    private List<String> employerEmailPromptReferences = new ArrayList<>();
     private String employerTelephonePromptReference;
 
     /** A SENDING row older than this is stale and is marked FAILED (INTERRUPTED), never resent (research.md R19). */

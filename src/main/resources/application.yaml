@@ -239,21 +239,24 @@ cp:
     # enforcerCode-referenced FIXL prompt (CIMD-4336, fixed list CIMD-4456), supplies the value.
     enforcer-code-result-definition-group: ${ENFORCER_CODE_RESULT_DEFINITION_GROUP:Enforcement}
     enforcer-code-prompt-reference: ${ENFORCER_CODE_PROMPT_REFERENCE:enforcerCode}
-    # CIMD-4836/CIMD-4249: employerDetails prompt reference, read from whichever result's judicialResultPrompts
-    # happen to carry it - no CP shortCode list here (today's prompts: AEO, AEOC, PGPAY, and Enforcement clones such
-    # as ENFAEOC need no entry here at all - EmployerDetailsMapper). A real AEOC payload (2026-12-22) confirms the
-    # organisation-name/address/postcode prompts below (type NAMEADDRESS) and the reference number (type TXT).
-    employer-name-prompt-reference: ${EMPLOYER_NAME_PROMPT_REFERENCE:employerorganisationnameOrganisationName}
+    # CIMD-4836/CIMD-4249: employerDetails prompt references, read from whichever result's judicialResultPrompts
+    # happen to carry them - no CP shortCode list here. The cpp.static-data.patches feature/CRA-435 reference-data
+    # patches show AEOC's own result definition (result-definitions/464) and its Enforcement clone ENFAEOC
+    # (result-definitions/1121) use two different reference strings for the same NAMEADDRESS-derived field, so each
+    # one below lists both; only employerReferenceNumber (type TXT) is identical on both and needs no list.
+    employer-name-prompt-references: ${EMPLOYER_NAME_PROMPT_REFERENCES:employerOrganisationName,employerorganisationnameOrganisationName}
     employer-reference-prompt-reference: ${EMPLOYER_REFERENCE_PROMPT_REFERENCE:employerReferenceNumber}
-    employer-address1-prompt-reference: ${EMPLOYER_ADDRESS1_PROMPT_REFERENCE:employerorganisationnameAddress1}
-    employer-address2-prompt-reference: ${EMPLOYER_ADDRESS2_PROMPT_REFERENCE:employerorganisationnameAddress2}
-    employer-address3-prompt-reference: ${EMPLOYER_ADDRESS3_PROMPT_REFERENCE:employerorganisationnameAddress3}
-    employer-address4-prompt-reference: ${EMPLOYER_ADDRESS4_PROMPT_REFERENCE:employerorganisationnameAddress4}
-    employer-address5-prompt-reference: ${EMPLOYER_ADDRESS5_PROMPT_REFERENCE:employerorganisationnameAddress5}
-    employer-postcode-prompt-reference: ${EMPLOYER_POSTCODE_PROMPT_REFERENCE:employerorganisationnamePostCode}
-    # Left unconfigured (CIMD-4249 AC6/AC7A-AC7B: employerEmailAddress/employerTelephone never sent until reference
-    # data confirms their own promptReference - AC7B's minimum-length rule is itself marked TBC in the story) - never
-    # guessed (constitution IX). Set employer-email-prompt-reference / employer-telephone-prompt-reference once known.
+    employer-address1-prompt-references: ${EMPLOYER_ADDRESS1_PROMPT_REFERENCES:employerAddress1,employerorganisationnameAddress1}
+    employer-address2-prompt-references: ${EMPLOYER_ADDRESS2_PROMPT_REFERENCES:employerAddress2,employerorganisationnameAddress2}
+    employer-address3-prompt-references: ${EMPLOYER_ADDRESS3_PROMPT_REFERENCES:employerAddress3,employerorganisationnameAddress3}
+    employer-address4-prompt-references: ${EMPLOYER_ADDRESS4_PROMPT_REFERENCES:employerAddress4,employerorganisationnameAddress4}
+    employer-address5-prompt-references: ${EMPLOYER_ADDRESS5_PROMPT_REFERENCES:employerAddress5,employerorganisationnameAddress5}
+    employer-postcode-prompt-references: ${EMPLOYER_POSTCODE_PROMPT_REFERENCES:employerPostCode,employerorganisationnamePostCode}
+    # Left unconfigured: both result definitions do define an employer email prompt (employerEmailAddress1/2 on
+    # AEOC, employerorganisationnameEmailAddress1/2 on ENFAEOC) but mark it "hidden": true, so no CP resulting
+    # screen can capture a value for it today - wiring it up would be pointless, not merely cautious. Telephone has
+    # no prompt at all in either result definition: never guessed (constitution IX). Set employer-email-prompt-
+    # references / employer-telephone-prompt-reference once reference data exposes/adds them.
     # research.md R19: stale SENDING -> FAILED (INTERRUPTED), never resent
     stale-sending-threshold: ${STALE_SENDING_THRESHOLD:PT5M}
     stale-sending-sweep-interval: ${STALE_SENDING_SWEEP_INTERVAL:PT1M}

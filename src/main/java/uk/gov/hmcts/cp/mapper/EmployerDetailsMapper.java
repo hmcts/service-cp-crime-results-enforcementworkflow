@@ -8,7 +8,9 @@ import uk.gov.hmcts.cp.event.HearingResultedEvent.JudicialResultPrompt;
 import uk.gov.hmcts.cp.openapi.model.EmployerDetails;
 import uk.gov.hmcts.cp.service.ResolvedCodes;
 
+import java.util.Collections;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 
 /**
@@ -18,15 +20,21 @@ import java.util.Optional;
  * PGPAY) names where reference data defines these prompts today, not a filter CP applies, so an Enforcement clone
  * such as ENFAEOC (CIMD-4835's own libraCode-clone pattern) needs no code change here, only reference data.
  * <ul>
- *   <li>employerName, employerReference and employerAddress1 are mandatory in the block (CIMD-4249 AC1, success
- *       criteria): when any of the three is missing the whole block is left out and a warning logged, so the share
- *       still reaches GOB - the same precedent as {@link ParentGuardianMapper};</li>
- *   <li>other fields (address 2-5, postcode) are included only if captured (AC2);</li>
+ *   <li>employerName and employerAddress1 are mandatory in the block: when either is missing the whole block is left
+ *       out and a warning logged, so the share still reaches GOB - the same precedent as {@link ParentGuardianMapper}.
+ *       CIMD-4249's own success criteria also names employerReference as mandatory, but the real reference-data
+ *       patches (cpp.static-data.patches feature/CRA-435, result-definitions/464 and /1121) mark
+ *       {@code employerReferenceNumber}'s own {@code resultPromptRuleMags}/{@code resultPromptRule} as
+ *       {@code optional} on both AEOC and its ENFAEOC clone, matching CIMD-4249's own AC4A/AC4B ("optional") over its
+ *       success-criteria wording - the reference data is trusted here, not the inconsistent story text;</li>
+ *   <li>other fields (employerReference, address 2-5, postcode) are included only if captured (AC2);</li>
  *   <li>employerName is truncated to 35 characters (AC3), employerReference to 20 (AC4A), each address line to 32
  *       (AC5), postcode to 8 (the schema's own limit);</li>
- *   <li>employerEmailAddress and employerTelephone are never sent: {@code cp.hearing-result.employer-email-prompt-reference}
- *       and {@code employer-telephone-prompt-reference} are null until reference data confirms the real prompt
- *       reference for them (AC6, AC7A/AC7B - the minimum-length rule is itself marked TBC in CIMD-4249) - never
+ *   <li>employerEmailAddress and employerTelephone are never sent. The reference-data patches do define employer
+ *       email prompts ({@code employerEmailAddress1/2} on AEOC, {@code employerorganisationnameEmailAddress1/2} on
+ *       ENFAEOC) but both are marked {@code "hidden": true} - no CP resulting screen can capture a value for them
+ *       today, so {@code cp.hearing-result.employer-email-prompt-references} is deliberately left empty rather than
+ *       wired to a prompt nobody can populate. Telephone has no prompt at all in either result definition - never
  *       guessed (constitution IX).</li>
  * </ul>
  * Names, addresses and reference numbers are never logged.
@@ -47,35 +55,34 @@ public class EmployerDetailsMapper {
 
     public Optional<EmployerDetails> map(final ResolvedCodes codes) {
         final List<JudicialResultPrompt> prompts = codes.results().stream().flatMap(result -> result.prompts().stream()).toList();
-        final String name = captured(prompts, properties.getEmployerNamePromptReference(), NAME_MAX);
-        final String reference = captured(prompts, properties.getEmployerReferencePromptReference(), REFERENCE_MAX);
-        final String address1 = captured(prompts, properties.getEmployerAddress1PromptReference(), ADDRESS_MAX);
+        final String name = captured(prompts, properties.getEmployerNamePromptReferences(), NAME_MAX);
+        final String address1 = captured(prompts, properties.getEmployerAddress1PromptReferences(), ADDRESS_MAX);
         final Optional<EmployerDetails> details;
-        if (name == null && reference == null && address1 == null) {
+        if (name == null && address1 == null) {
             details = Optional.empty();
-        } else if (name == null || reference == null || address1 == null) {
-            log.warn("Employer details captured without employerName, employerReference or employerAddress1: employerDetails not sent to GOB");
+        } else if (name == null || address1 == null) {
+            log.warn("Employer details captured without employerName or employerAddress1: employerDetails not sent to GOB");
             details = Optional.empty();
         } else {
             details = Optional.of(new EmployerDetails()
                     .employerName(name)
-                    .employerReference(reference)
                     .employerAddress1(address1)
-                    .employerAddress2(captured(prompts, properties.getEmployerAddress2PromptReference(), ADDRESS_MAX))
-                    .employerAddress3(captured(prompts, properties.getEmployerAddress3PromptReference(), ADDRESS_MAX))
-                    .employerAddress4(captured(prompts, properties.getEmployerAddress4PromptReference(), ADDRESS_MAX))
-                    .employerAddress5(captured(prompts, properties.getEmployerAddress5PromptReference(), ADDRESS_MAX))
-                    .employerPostcode(captured(prompts, properties.getEmployerPostcodePromptReference(), POSTCODE_MAX))
-                    .employerEmailAddress(captured(prompts, properties.getEmployerEmailPromptReference(), EMAIL_MAX))
-                    .employerTelephone(captured(prompts, properties.getEmployerTelephonePromptReference(), TELEPHONE_MAX)));
+                    .employerReference(captured(prompts, Collections.singletonList(properties.getEmployerReferencePromptReference()), REFERENCE_MAX))
+                    .employerAddress2(captured(prompts, properties.getEmployerAddress2PromptReferences(), ADDRESS_MAX))
+                    .employerAddress3(captured(prompts, properties.getEmployerAddress3PromptReferences(), ADDRESS_MAX))
+                    .employerAddress4(captured(prompts, properties.getEmployerAddress4PromptReferences(), ADDRESS_MAX))
+                    .employerAddress5(captured(prompts, properties.getEmployerAddress5PromptReferences(), ADDRESS_MAX))
+                    .employerPostcode(captured(prompts, properties.getEmployerPostcodePromptReferences(), POSTCODE_MAX))
+                    .employerEmailAddress(captured(prompts, properties.getEmployerEmailPromptReferences(), EMAIL_MAX))
+                    .employerTelephone(captured(prompts, Collections.singletonList(properties.getEmployerTelephonePromptReference()), TELEPHONE_MAX)));
         }
         return details;
     }
 
-    /** The captured (non-blank) value of this prompt reference, truncated; null when it isn't configured or captured. */
-    private static String captured(final List<JudicialResultPrompt> prompts, final String reference, final int maxLength) {
-        return reference == null ? null : prompts.stream()
-                .filter(prompt -> reference.equals(prompt.promptReference()))
+    /** The first captured (non-blank) value of any of these prompt references, truncated; null when none are configured or captured. */
+    private static String captured(final List<JudicialResultPrompt> prompts, final List<String> references, final int maxLength) {
+        return references.stream().noneMatch(Objects::nonNull) ? null : prompts.stream()
+                .filter(prompt -> references.contains(prompt.promptReference()))
                 .map(JudicialResultPrompt::value)
                 .filter(value -> value != null && !value.isBlank())
                 .map(String::strip)
