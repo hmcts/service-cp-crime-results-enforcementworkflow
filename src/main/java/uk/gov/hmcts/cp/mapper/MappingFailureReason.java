@@ -13,7 +13,6 @@ public enum MappingFailureReason {
     PAYMENT_TERMS_UNREADABLE,
     /** Several payment terms results give different blocks (R7, OQ-2 default). */
     PAYMENT_TERMS_CONFLICTING,
-    ORGANISATION_DEFENDANT_NOT_SUPPORTED_YET,
     /** A CW/SC result has no captured jail-days duration (CIMD-4253 AC7/"Additional tests": missing-duration-for-cw-sc). */
     JAIL_DAYS_MISSING,
     /** A CW/SC result's captured duration cannot be read: not a recognised {@code <number> <D|W|M|Y>} shape (CIMD-4253). */

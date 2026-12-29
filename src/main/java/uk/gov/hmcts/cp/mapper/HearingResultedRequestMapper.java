@@ -6,6 +6,7 @@ import uk.gov.hmcts.cp.event.HearingResultedEvent;
 import uk.gov.hmcts.cp.event.HearingResultedEvent.Address;
 import uk.gov.hmcts.cp.event.HearingResultedEvent.Contact;
 import uk.gov.hmcts.cp.event.HearingResultedEvent.Defendant;
+import uk.gov.hmcts.cp.event.HearingResultedEvent.Organisation;
 import uk.gov.hmcts.cp.event.HearingResultedEvent.PersonDetails;
 import uk.gov.hmcts.cp.openapi.model.DefendantDetails;
 import uk.gov.hmcts.cp.openapi.model.EnforcementDetails;
@@ -40,6 +41,8 @@ import java.util.Optional;
  *   <li>{@code results[].enforcerCode} comes from {@link EnforcerCodeResolver} (CIMD-4256): set only for an
  *       Enforcement-group result, read entirely from reference data (a direct value, or the prompt's fixed-list
  *       code); the share is unsendable when it cannot be resolved (AC4/AC5).</li>
+ *   <li>An organisation defendant (CIMD-4248, CIMD-4832) is mapped onto the same {@code defendantDetails} object as a
+ *       person: {@code organisationName} in place of {@code forename}/{@code surname}, no date of birth or NINO.</li>
  * </ul>
  */
 @Component
@@ -72,8 +75,6 @@ public class HearingResultedRequestMapper {
         } else if (isBlank(defendant.prosecutionAuthorityReference()) || defendant.prosecutionAuthorityReference().length() > IDENTIFIER_MAX) {
             result = failed(MappingFailureReason.PROSECUTOR_DEFENDANT_ID_MISSING,
                     "defendant prosecutionAuthorityReference blank or longer than " + IDENTIFIER_MAX);
-        } else if (defendant.personDefendant() == null && defendant.legalEntityDefendant() != null) {
-            result = failed(MappingFailureReason.ORGANISATION_DEFENDANT_NOT_SUPPORTED_YET, "organisation defendant (CIMD-4248)");
         } else if (addressOf(defendant) == null || isBlank(addressOf(defendant).address1())) {
             result = failed(MappingFailureReason.ADDRESS1_MISSING, "defendant address1 missing");
         } else if (event.hearingDay() == null) {
@@ -144,6 +145,10 @@ public class HearingResultedRequestMapper {
     }
 
     private static DefendantDetails defendantDetails(final Defendant defendant) {
+        return defendant.personDefendant() != null ? personDefendantDetails(defendant) : organisationDefendantDetails(defendant);
+    }
+
+    private static DefendantDetails personDefendantDetails(final Defendant defendant) {
         final PersonDetails person = defendant.personDefendant().personDetails();
         final Address address = person.address();
         final Contact contact = person.contact() != null ? person.contact() : new Contact(null, null, null);
@@ -166,9 +171,30 @@ public class HearingResultedRequestMapper {
                 .mobileTelephoneNumber(withinLimit(contact.mobile(), TELEPHONE_MAX));
     }
 
+    // CIMD-4248/CIMD-4832: no personal defendant recorded -> the organisation is mapped onto the same
+    // defendantDetails object, organisationName in place of forename/surname; GOB cannot take a date of birth or
+    // NINO for an organisation, and only its work telephone number is captured (AC1).
+    private static DefendantDetails organisationDefendantDetails(final Defendant defendant) {
+        final Organisation organisation = defendant.legalEntityDefendant().organisation();
+        final Address address = organisation.address();
+        final Contact contact = organisation.contact() != null ? organisation.contact() : new Contact(null, null, null);
+        return new DefendantDetails()
+                .prosecutorDefendantId(defendant.prosecutionAuthorityReference())
+                .organisationName(Truncate.toMaxLength(organisation.name(), NAME_MAX))
+                .address1(Truncate.toMaxLength(address.address1(), ADDRESS_MAX))
+                .address2(Truncate.toMaxLength(address.address2(), ADDRESS_MAX))
+                .address3(Truncate.toMaxLength(address.address3(), ADDRESS_MAX))
+                .address4(Truncate.toMaxLength(address.address4(), ADDRESS_MAX))
+                .address5(Truncate.toMaxLength(address.address5(), ADDRESS_MAX))
+                .postcode(Truncate.toMaxLength(address.postcode(), POSTCODE_MAX))
+                .workTelephoneNumber(withinLimit(contact.work(), TELEPHONE_MAX));
+    }
+
     private static Address addressOf(final Defendant defendant) {
-        return defendant.personDefendant() == null || defendant.personDefendant().personDetails() == null
-                ? null : defendant.personDefendant().personDetails().address();
+        return defendant.personDefendant() != null && defendant.personDefendant().personDetails() != null
+                ? defendant.personDefendant().personDetails().address()
+                : defendant.legalEntityDefendant() != null && defendant.legalEntityDefendant().organisation() != null
+                        ? defendant.legalEntityDefendant().organisation().address() : null;
     }
 
     private static String withinLimit(final String value, final int maxLength) {

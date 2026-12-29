@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<!-- claude-artifact: created=2026-12-24 project=service-cp-crime-results-enforcementworkflow kind=plan -->
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Organisation Defendant Mapping Plan</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#071210; --panel:#0c1c19; --panel-2:#103029; --edge:#1d4038;
+    --txt:#9fc7bd; --txt-hi:#e8fff7; --muted:#7fa59b;
+    --teal:#2fe6b6; --teal-dim:#179e7c; --cyan:#46d6ff; --gold:#ffce5c; --done:#2fe6b6; --rose:#ff6b8a;
+  }
+  *{margin:0;padding:0;box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{background:radial-gradient(1000px 500px at 90% -10%,rgba(47,230,182,.07),transparent),var(--bg);
+    color:var(--txt);font-family:'Manrope',system-ui,sans-serif;font-size:15px;line-height:1.65}
+  .wrap{max-width:960px;margin:0 auto;padding:44px 20px 110px}
+  .mono,code{font-family:'JetBrains Mono',monospace}
+  code{font-size:12.5px;color:var(--txt-hi);background:rgba(70,214,255,.07);padding:1px 5px;border-radius:4px;overflow-wrap:anywhere}
+
+  header{margin-bottom:34px}
+  .kicker{font:700 11px/1.4 'JetBrains Mono',monospace;letter-spacing:3px;text-transform:uppercase;color:var(--teal-dim)}
+  h1{color:var(--txt-hi);font-size:clamp(26px,4.4vw,40px);font-weight:800;letter-spacing:-.5px;margin:12px 0 8px}
+  h2{color:var(--txt-hi);font-size:20px;font-weight:800;margin:38px 0 14px}
+  .sub{color:var(--muted);max-width:70ch}
+  .sub b{color:var(--txt-hi)}
+
+  .overall{margin-top:24px;background:var(--panel);border:1px solid var(--edge);border-radius:12px;padding:16px 20px}
+  .overall .top{display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px;font-size:13px;margin-bottom:10px}
+  .overall .top b{color:var(--txt-hi)}
+  .track{height:10px;border-radius:6px;background:#0a1714;overflow:hidden;border:1px solid var(--edge)}
+  .fill{height:100%;width:0;border-radius:6px;background:linear-gradient(90deg,var(--teal-dim),var(--teal));animation:grow 1.4s ease forwards}
+  @keyframes grow{to{width:var(--w,0%)}}
+
+  .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-top:14px}
+  .stat{background:var(--panel);border:1px solid var(--edge);border-radius:10px;padding:12px 14px}
+  .stat .n{font:800 24px/1.1 'Manrope',sans-serif;color:var(--txt-hi)}
+  .stat .l{font-size:12px;color:var(--muted)}
+
+  .flow{background:var(--panel);border:1px solid var(--edge);border-radius:12px;padding:16px 18px;overflow-x:auto}
+  .flow pre{font:12.5px/1.6 'JetBrains Mono',monospace;color:var(--txt);white-space:pre}
+  .flow .w{color:var(--cyan)} .flow .h{color:var(--teal)} .flow .d{color:var(--gold)} .flow .r{color:var(--rose)}
+
+  .phase{position:relative;padding:0 0 14px 46px;margin-bottom:8px}
+  .phase::before{content:"";position:absolute;left:15px;top:6px;bottom:-8px;width:2px;background:var(--edge)}
+  .phase:last-of-type::before{display:none}
+  .phase>.pin{position:absolute;left:0;top:2px;width:32px;height:32px;border-radius:50%;background:var(--panel-2);
+    border:2px solid var(--teal-dim);display:grid;place-items:center;font:700 13px 'JetBrains Mono',monospace;color:var(--teal);z-index:2}
+  .phase.mvp>.pin{border-color:var(--teal);box-shadow:0 0 0 4px rgba(47,230,182,.15)}
+  .phase .card{background:var(--panel);border:1px solid var(--edge);border-radius:12px;padding:18px 20px;margin-left:4px}
+  .phase.mvp .card{border-color:var(--teal-dim)}
+  .ph-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:6px}
+  .ph-head h3{font-size:17px;color:var(--txt-hi);font-weight:700}
+  .tag{font:600 10.5px/1 'JetBrains Mono',monospace;letter-spacing:.5px;padding:5px 9px;border-radius:20px;border:1px solid currentColor}
+  .tag.t{color:var(--cyan)} .tag.o{color:var(--gold)} .tag.now{color:var(--teal);background:rgba(47,230,182,.1)} .tag.r{color:var(--rose)}
+  .ph-desc{font-size:14px;margin-bottom:12px}
+
+  ul.tasks{list-style:none;margin:6px 0 12px}
+  ul.tasks li{display:flex;align-items:flex-start;gap:10px;padding:5px 0;font-size:14px}
+  ul.tasks .box{width:18px;height:18px;border-radius:5px;border:1.5px solid var(--edge);flex-shrink:0;margin-top:3px}
+  ul.tasks li b{color:var(--txt-hi)}
+  .repo{font:700 10px/1 'JetBrains Mono',monospace;padding:3px 6px;border-radius:4px;margin-right:2px;vertical-align:1px}
+  .repo.w{background:rgba(70,214,255,.15);color:var(--cyan)}
+  .repo.d{background:rgba(255,206,92,.15);color:var(--gold)} .repo.h{background:rgba(47,230,182,.15);color:var(--teal)}
+
+  .milestone{display:inline-flex;align-items:center;gap:8px;margin-top:4px;color:var(--gold);font-size:13px;font-weight:600}
+  .milestone::before{content:"◆";color:var(--gold)}
+
+  table{width:100%;border-collapse:collapse;font-size:13.5px;background:var(--panel);border:1px solid var(--edge);border-radius:12px;overflow:hidden}
+  .tbl{overflow-x:auto;border-radius:12px}
+  th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--edge);vertical-align:top}
+  th{color:var(--txt-hi);font-size:12px;letter-spacing:.5px;text-transform:uppercase;background:var(--panel-2)}
+  tr:last-child td{border-bottom:none}
+  .sev{font:700 11px 'JetBrains Mono',monospace}
+  .sev.m{color:var(--gold)} .sev.ok{color:var(--teal)} .sev.b{color:var(--rose)}
+
+  .gate{background:linear-gradient(135deg,rgba(255,206,92,.08),transparent);border:1px solid #6b5520;border-radius:12px;padding:18px 20px}
+  .gate h3{color:var(--gold);font-size:16px;margin-bottom:8px}
+  .gate li{margin:4px 0 4px 18px;font-size:14px}
+
+  footer{margin-top:44px;padding-top:16px;border-top:1px solid var(--edge);color:var(--muted);
+    font:500 12px 'JetBrains Mono',monospace;letter-spacing:.5px;overflow-wrap:anywhere}
+  @media (max-width:560px){ .phase{padding-left:38px} .phase>.pin{width:28px;height:28px} .phase::before{left:13px} }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="kicker">Implementation Plan · CIMD-2862 / CIMD-4832 · CIMD-4248 · ready for dev</div>
+    <h1>Map Organisation defendants into the same <code>defendantDetails</code> object</h1>
+    <p class="sub"><code>HearingResultedRequestMapper</code> currently fails every Organisation-defendant hearing result with <b>MAPPING_FAILED / ORGANISATION_DEFENDANT_NOT_SUPPORTED_YET</b>, by an explicit early-exit guard (never implemented, not a regression). CIMD-4248 (AC1) and the GOB contract (<code>DefendantDetails.organisationName</code>, optional, sibling to <code>forename</code>/<code>surname</code> on the same object) show there is <b>no separate organisation block</b> — when there is no personal defendant, the organisation's details are mapped onto the same <code>defendantDetails</code> object, using <code>organisationName</code> in place of <code>forename</code>/<code>surname</code>.</p>
+    <div class="overall" style="--w:0%">
+      <div class="top"><span>Overall progress</span><b>0 of 8 tasks done · not started</b></div>
+      <div class="track"><div class="fill"></div></div>
+    </div>
+    <div class="stats">
+      <div class="stat"><div class="n">8</div><div class="l">tasks in 3 phases</div></div>
+      <div class="stat"><div class="n">1</div><div class="l">file with behaviour change</div></div>
+      <div class="stat"><div class="n">1</div><div class="l">dead enum value removed</div></div>
+      <div class="stat"><div class="n">0</div><div class="l">contract changes needed</div></div>
+    </div>
+  </header>
+
+  <h2>How it works</h2>
+  <div class="flow" role="img" aria-label="Before: an organisation defendant is rejected outright. After: the mapper branches on whether a personal defendant is present and maps either path onto the same defendantDetails object.">
+<pre>today    hearing resulted → <span class="w">W</span> defendant has legalEntityDefendant, no personDefendant
+                                      → <span class="r">MAPPING_FAILED</span> ORGANISATION_DEFENDANT_NOT_SUPPORTED_YET (never sent)
+
+after    hearing resulted → <span class="w">W</span> personDefendant present?
+           yes → defendantDetails{ forename, surname, dateOfBirth, nationalInsuranceNumber, address1-5, postcode,
+                                    homeTelephoneNumber, workTelephoneNumber, mobileTelephoneNumber }
+           no  → defendantDetails{ <span class="h">organisationName</span>, address1-5, postcode, workTelephoneNumber }
+                 (forename/surname/dateOfBirth/nationalInsuranceNumber left unset, per AC1)
+           neither block present → address1 still required → <span class="d">MAPPING_FAILED</span> ADDRESS1_MISSING (unchanged fallback)
+caseUrn, courtCentreCode, hearingDay, payment terms, jail days, enforcer code checks: unaffected</pre>
+  </div>
+
+  <h2>Phases</h2>
+
+  <div class="phase mvp"><div class="pin">1</div><div class="card">
+    <div class="ph-head"><h3>Mapper · branch defendantDetails on defendant type</h3><span class="tag now mono">HearingResultedRequestMapper.java</span></div>
+    <div class="ph-desc">Remove the <code>ORGANISATION_DEFENDANT_NOT_SUPPORTED_YET</code> early-exit in <code>map()</code>. Extend <code>addressOf(Defendant)</code> to resolve <code>legalEntityDefendant().organisation().address()</code> when there's no <code>personDefendant</code>. Split <code>defendantDetails(Defendant)</code> into <code>personDefendantDetails</code> (unchanged body) and a new <code>organisationDefendantDetails</code>, reusing the existing <code>NAME_MAX</code>/<code>ADDRESS_MAX</code>/<code>POSTCODE_MAX</code>/<code>TELEPHONE_MAX</code> constants and <code>Truncate</code>/<code>withinLimit</code> helpers already in the file.</div>
+    <ul class="tasks">
+      <li><span class="box"></span><span><b>T1</b> · drop the early-exit branch (lines 75-76)</span></li>
+      <li><span class="box"></span><span><b>T2</b> · <code>addressOf</code> resolves the organisation address when no person defendant</span></li>
+      <li><span class="box"></span><span><b>T3</b> · <code>organisationDefendantDetails</code>: <code>organisationName</code>, address1-5/postcode, <code>workTelephoneNumber</code> only — no forename/surname/DOB/NINO/home/mobile phone, per AC1</span></li>
+      <li><span class="box"></span><span><b>T4</b> · import <code>HearingResultedEvent.Organisation</code>; add one class-javadoc bullet (CIMD-4248, CIMD-4832)</span></li>
+    </ul>
+    <span class="milestone">Organisation hearings reach GOB instead of failing</span>
+  </div></div>
+
+  <div class="phase"><div class="pin">2</div><div class="card">
+    <div class="ph-head"><h3>Cleanup</h3><span class="tag t mono">MappingFailureReason.java</span></div>
+    <div class="ph-desc">Remove the now-dead <code>ORGANISATION_DEFENDANT_NOT_SUPPORTED_YET</code> constant (repo-wide grep confirms its only references are the guard and its pinning test, both removed in this change).</div>
+    <ul class="tasks"><li><span class="box"></span><span><b>T5</b> · delete the enum constant</span></li></ul>
+  </div></div>
+
+  <div class="phase"><div class="pin">3</div><div class="card">
+    <div class="ph-head"><h3>Tests</h3><span class="tag t mono">HearingResultedRequestMapperTest.java</span></div>
+    <div class="ph-desc">Flip the existing pinning test into a success assertion using the same fixture, and lock in the no-defendant-type fallback.</div>
+    <ul class="tasks">
+      <li><span class="box"></span><span><b>T6</b> · replace <code>organisation_defendant_should_fail_mapping_until_cimd_4248</code> with a <code>Mapped</code> assertion on <code>hearing-resulted-organisation-defendant.json</code>: organisationName "Acme Haulage Ltd", forename/surname/DOB/NINO null, prosecutorDefendantId "1234567890", address1 "Unit 7 Dock Road", address3 "London", postcode "E16 1AA", workTelephoneNumber "02079460000"</span></li>
+      <li><span class="box"></span><span><b>T7</b> · new test: defendant with neither <code>personDefendant</code> nor <code>legalEntityDefendant</code> still fails <code>ADDRESS1_MISSING</code></span></li>
+      <li><span class="box"></span><span><b>T8</b> · run <code>FailureOutcomesIntegrationTest</code> and the full mapper suite green</span></li>
+    </ul>
+  </div></div>
+
+  <h2>Decisions this plan rests on</h2>
+  <ul class="tasks">
+   <li><span class="box"></span><span>No separate organisation block: <code>organisationName</code> is a sibling field on the same <code>DefendantDetails</code> GOB already accepts (contract <code>libra-gateway-hearing-events-openapi-v0.8.0.yml:379-384</code>, row 20) — confirmed against the live contract, not assumed from CIMD-4248's prose alone</span></li>
+   <li><span class="box"></span><span>Only <code>workTelephoneNumber</code> is mapped for an organisation (AC1 lists it as the sole optional contact field); home/mobile are left unset even if <code>Organisation.contact()</code> carries them</span></li>
+   <li><span class="box"></span><span>A defendant with neither block present falls through to the existing <code>ADDRESS1_MISSING</code> failure rather than a new reason — reuses an existing, already-tested failure path</span></li>
+  </ul>
+
+  <h2>Open points (not blocking)</h2>
+  <div class="tbl"><table>
+   <tr><th>ID</th><th>Question</th><th>Interim</th><th>Owner</th></tr>
+   <tr><td class="mono">OQ-1</td><td>Parent-to-pay edge case (CIMD-4248 PS): GOB submits a parent's forename+surname as an organisation name when the parent-to-pay account isn't closed in CP — is that distinguishable from a true Organisation defendant on the <i>inbound</i> side, or does it also arrive as <code>legalEntityDefendant</code>?</td><td>Out of scope here: this plan only fixes the outbound mapping once CP already models the defendant as <code>legalEntityDefendant</code>; inbound classification is unchanged</td><td>BA, follow-up ticket if needed</td></tr>
+  </table></div>
+
+  <div class="gate"><h3>Stage 5 gate</h3>
+    <ul>
+      <li>Fully spec'd by CIMD-4248 AC1 and an existing test fixture/pinning test (no new ACs invented)</li>
+      <li>No contract change required — <code>organisationName</code> already exists in the merged GOB contract</li>
+      <li>Scope confirmed with the reporter: map onto the same <code>defendantDetails</code> object, not a new block</li>
+    </ul>
+  </div>
+  <footer>CIMD-4832 · CIMD-4248 · service-cp-crime-results-enforcementworkflow · synthetic data only</footer>
+</div>
+</body>
+</html>

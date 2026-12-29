@@ -1,0 +1,37 @@
+{
+  "description": "An organisation defendant: mapped onto the same defendantDetails object as a person, organisationName in place of forename/surname (CIMD-4248 AC1, CIMD-4832), one POST, SUCCEEDED with GOB's reply stored",
+  "event": "events/hearing-resulted-organisation-defendant.json",
+  "referenceData": {
+    "11111111-1111-1111-1111-111111111111": "SC",
+    "22222222-2222-2222-2222-222222222222": "WC"
+  },
+  "gateway": {
+    "status": 200,
+    "body": {
+      "caseUrn": "E012345678",
+      "timestamp": "2026-05-03T14:30:00Z",
+      "correlationId": "b2c4d6e8-1a3b-4c5d-9e0f-7a8b9c0d1e2f",
+      "nowsDataItems": {
+        "accountBalance": 125.5,
+        "accountNumber": "1234567890",
+        "accountWarrantNumber": "123/26/00001"
+      }
+    }
+  },
+  "expected": {
+    "gatewayPosts": 1,
+    "status": "SUCCEEDED",
+    "httpStatus": 200,
+    "responsePayloadContains": [
+      "b2c4d6e8-1a3b-4c5d-9e0f-7a8b9c0d1e2f",
+      "accountWarrantNumber"
+    ],
+    "published": {
+      "events": 1,
+      "gobDataReused": false
+    },
+    "notificationStatuses": [
+      "PUBLISHED"
+    ]
+  }
+}

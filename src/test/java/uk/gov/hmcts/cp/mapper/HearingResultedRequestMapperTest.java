@@ -467,10 +467,31 @@ class HearingResultedRequestMapperTest {
                 m -> assertThat(m.request().getResults()).singleElement().satisfies(r -> assertThat(r.getEnforcerCode()).isNull()));
     }
 
+    // CIMD-4248 AC1, CIMD-4832: no personal defendant -> organisation mapped onto the same defendantDetails object.
+    // Fixture values are the literal legalEntityDefendant.organisation payload attached to CIMD-4832, all 5 address
+    // lines included, so this is a direct regression test for the exact data reported in the defect.
     @Test
-    void organisation_defendant_should_fail_mapping_until_cimd_4248() {
-        assertFailure(Fixtures.event("hearing-resulted-organisation-defendant.json"),
-                MappingFailureReason.ORGANISATION_DEFENDANT_NOT_SUPPORTED_YET);
+    void organisation_defendant_should_be_mapped_with_organisation_name_and_no_person_fields() {
+        final HearingResultedRequest request = mapped(Fixtures.event("hearing-resulted-organisation-defendant.json"));
+
+        assertThat(request.getDefendantDetails()).satisfies(details -> {
+            assertThat(details.getProsecutorDefendantId()).isEqualTo("1234567890");
+            assertThat(details.getOrganisationName()).isEqualTo("ABC Trading Company Ltd");
+            assertThat(details.getForename()).isNull();
+            assertThat(details.getSurname()).isNull();
+            assertThat(details.getDateOfBirth()).isNull();
+            assertThat(details.getNationalInsuranceNumber()).isNull();
+            assertThat(details.getAddress1()).isEqualTo("ABC Business Centre");
+            assertThat(details.getAddress2()).isEqualTo("Unit 10");
+            assertThat(details.getAddress3()).isEqualTo("Industrial Estate");
+            assertThat(details.getAddress4()).isEqualTo("Croydon");
+            assertThat(details.getAddress5()).isEqualTo("Surrey");
+            assertThat(details.getPostcode()).isEqualTo("CR0 4WZ");
+            assertThat(details.getWorkTelephoneNumber()).isEqualTo("02099887766");
+            assertThat(details.getHomeTelephoneNumber()).isNull();
+            assertThat(details.getMobileTelephoneNumber()).isNull();
+        });
+        assertThat(LibraContract.hearingResultedRequestViolations(PayloadJson.MAPPER.writeValueAsString(request))).isEmpty();
     }
 
     @Test

@@ -84,6 +84,6 @@ class HearingResultedEventTest {
                 .hearing().prosecutionCases().getFirst().defendants().getFirst();
 
         assertThat(defendant.personDefendant()).isNull();
-        assertThat(defendant.legalEntityDefendant().organisation().name()).isEqualTo("Acme Haulage Ltd");
+        assertThat(defendant.legalEntityDefendant().organisation().name()).isEqualTo("ABC Trading Company Ltd");
     }
 }
