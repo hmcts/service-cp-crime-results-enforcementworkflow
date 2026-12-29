@@ -24,8 +24,8 @@ import java.util.Optional;
  *   <li>other fields (address 2-5, postcode) are included only if captured (AC2);</li>
  *   <li>employerName is truncated to 35 characters (AC3), employerReference to 20 (AC4A), each address line to 32
  *       (AC5), postcode to 8 (the schema's own limit);</li>
- *   <li>employerEmailAddress and employerTelephone are never sent: {@code cp.hearing-result.employer-email-prompt-references}
- *       and {@code employer-telephone-prompt-references} are empty until reference data confirms the real prompt
+ *   <li>employerEmailAddress and employerTelephone are never sent: {@code cp.hearing-result.employer-email-prompt-reference}
+ *       and {@code employer-telephone-prompt-reference} are null until reference data confirms the real prompt
  *       reference for them (AC6, AC7A/AC7B - the minimum-length rule is itself marked TBC in CIMD-4249) - never
  *       guessed (constitution IX).</li>
  * </ul>
@@ -47,9 +47,9 @@ public class EmployerDetailsMapper {
 
     public Optional<EmployerDetails> map(final ResolvedCodes codes) {
         final List<JudicialResultPrompt> prompts = codes.results().stream().flatMap(result -> result.prompts().stream()).toList();
-        final String name = captured(prompts, properties.getEmployerNamePromptReferences(), NAME_MAX);
-        final String reference = captured(prompts, properties.getEmployerReferencePromptReferences(), REFERENCE_MAX);
-        final String address1 = captured(prompts, properties.getEmployerAddress1PromptReferences(), ADDRESS_MAX);
+        final String name = captured(prompts, properties.getEmployerNamePromptReference(), NAME_MAX);
+        final String reference = captured(prompts, properties.getEmployerReferencePromptReference(), REFERENCE_MAX);
+        final String address1 = captured(prompts, properties.getEmployerAddress1PromptReference(), ADDRESS_MAX);
         final Optional<EmployerDetails> details;
         if (name == null && reference == null && address1 == null) {
             details = Optional.empty();
@@ -61,21 +61,21 @@ public class EmployerDetailsMapper {
                     .employerName(name)
                     .employerReference(reference)
                     .employerAddress1(address1)
-                    .employerAddress2(captured(prompts, properties.getEmployerAddress2PromptReferences(), ADDRESS_MAX))
-                    .employerAddress3(captured(prompts, properties.getEmployerAddress3PromptReferences(), ADDRESS_MAX))
-                    .employerAddress4(captured(prompts, properties.getEmployerAddress4PromptReferences(), ADDRESS_MAX))
-                    .employerAddress5(captured(prompts, properties.getEmployerAddress5PromptReferences(), ADDRESS_MAX))
-                    .employerPostcode(captured(prompts, properties.getEmployerPostcodePromptReferences(), POSTCODE_MAX))
-                    .employerEmailAddress(captured(prompts, properties.getEmployerEmailPromptReferences(), EMAIL_MAX))
-                    .employerTelephone(captured(prompts, properties.getEmployerTelephonePromptReferences(), TELEPHONE_MAX)));
+                    .employerAddress2(captured(prompts, properties.getEmployerAddress2PromptReference(), ADDRESS_MAX))
+                    .employerAddress3(captured(prompts, properties.getEmployerAddress3PromptReference(), ADDRESS_MAX))
+                    .employerAddress4(captured(prompts, properties.getEmployerAddress4PromptReference(), ADDRESS_MAX))
+                    .employerAddress5(captured(prompts, properties.getEmployerAddress5PromptReference(), ADDRESS_MAX))
+                    .employerPostcode(captured(prompts, properties.getEmployerPostcodePromptReference(), POSTCODE_MAX))
+                    .employerEmailAddress(captured(prompts, properties.getEmployerEmailPromptReference(), EMAIL_MAX))
+                    .employerTelephone(captured(prompts, properties.getEmployerTelephonePromptReference(), TELEPHONE_MAX)));
         }
         return details;
     }
 
-    /** The first captured (non-blank) value of any of these prompt references, truncated; null when none are configured or captured. */
-    private static String captured(final List<JudicialResultPrompt> prompts, final List<String> references, final int maxLength) {
-        return references.isEmpty() ? null : prompts.stream()
-                .filter(prompt -> references.contains(prompt.promptReference()))
+    /** The captured (non-blank) value of this prompt reference, truncated; null when it isn't configured or captured. */
+    private static String captured(final List<JudicialResultPrompt> prompts, final String reference, final int maxLength) {
+        return reference == null ? null : prompts.stream()
+                .filter(prompt -> reference.equals(prompt.promptReference()))
                 .map(JudicialResultPrompt::value)
                 .filter(value -> value != null && !value.isBlank())
                 .map(String::strip)

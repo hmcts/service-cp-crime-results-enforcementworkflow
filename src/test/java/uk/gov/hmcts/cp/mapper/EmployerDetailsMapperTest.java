@@ -148,17 +148,9 @@ class EmployerDetailsMapperTest {
         return ResolvedCodes.fromResults(List.of(results), List.of());
     }
 
+    // HearingResultProperties' own defaults already match production (application.yaml): employer-email /
+    // employer-telephone left unconfigured (null) until reference data confirms their own promptReference.
     private static HearingResultProperties configured() {
-        final HearingResultProperties properties = new HearingResultProperties();
-        properties.setEmployerNamePromptReferences(List.of("employerorganisationnameOrganisationName"));
-        properties.setEmployerReferencePromptReferences(List.of("employerReferenceNumber"));
-        properties.setEmployerAddress1PromptReferences(List.of("employerorganisationnameAddress1"));
-        properties.setEmployerAddress2PromptReferences(List.of("employerorganisationnameAddress2"));
-        properties.setEmployerAddress3PromptReferences(List.of("employerorganisationnameAddress3"));
-        properties.setEmployerAddress4PromptReferences(List.of("employerorganisationnameAddress4"));
-        properties.setEmployerAddress5PromptReferences(List.of("employerorganisationnameAddress5"));
-        properties.setEmployerPostcodePromptReferences(List.of("employerorganisationnamePostCode"));
-        // employer-email / employer-telephone left unconfigured (empty), as in production (application.yaml)
-        return properties;
+        return new HearingResultProperties();
     }
 }
