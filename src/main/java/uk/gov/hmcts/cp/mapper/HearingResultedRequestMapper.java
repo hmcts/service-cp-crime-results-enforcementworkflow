@@ -32,6 +32,9 @@ import java.util.Optional;
  *       terms result, omitted with none (AC2), and the share is unsendable when the block cannot be built.</li>
  *   <li>{@code enforcement.nextHearingDate} and {@code nextHearingCourtCode} come from {@link NextHearingMapper}
  *       (CIMD-4668): sent with an enforcement next-hearing result (AEC, BWTD, SUMM, CWN).</li>
+ *   <li>{@code employerDetails} comes from {@link EmployerDetailsMapper} (CIMD-4836, CIMD-4249): sent only when
+ *       employerName, employerReference and employerAddress1 are all captured on a resulted judicial result;
+ *       omitted otherwise.</li>
  *   <li>{@code parentGuardianDetails} comes from {@link ParentGuardianMapper} (CIMD-4250, CIMD-4746): sent only when
  *       {@code paymentTerms.parentToPay} is Y, CP flags the defendant {@code isYouth} and a parent or guardian is recorded against them;
  *       omitted otherwise.</li>
@@ -61,6 +64,7 @@ public class HearingResultedRequestMapper {
     private final CourtHearingLocationResolver courtHearingLocationResolver;
     private final NextHearingMapper nextHearingMapper;
     private final ParentGuardianMapper parentGuardianMapper;
+    private final EmployerDetailsMapper employerDetailsMapper;
     private final JailDaysResolver jailDaysResolver;
     private final EnforcerCodeResolver enforcerCodeResolver;
 
@@ -141,6 +145,7 @@ public class HearingResultedRequestMapper {
         codes.gobCodes().forEach(code -> request.addResultsItem(
                 new HearingResult().resultCode(code).jailDays(jailDaysByCode.get(code)).enforcerCode(enforcerCodeByCode.get(code))));
         nowsDataRequest.ifPresent(request::nowsDataRequest);
+        employerDetailsMapper.map(codes).ifPresent(request::employerDetails);
         return request;
     }
 

@@ -289,7 +289,7 @@ class HearingResultedRequestMapperTest {
         final HearingResultedEvent event = Fixtures.event("hearing-resulted-enforcement.json");
 
         final MappingResult result = new HearingResultedRequestMapper(new PaymentTermsMapper(properties, new PaymentValueParser(properties)),
-                noCourtroomMapping(), nextHearingMapper(), new ParentGuardianMapper(), noJailDays(), noEnforcerCode())
+                noCourtroomMapping(), nextHearingMapper(), new ParentGuardianMapper(), new EmployerDetailsMapper(new HearingResultProperties()), noJailDays(), noEnforcerCode())
                 .map(event, select(event), codes, Optional.empty());
 
         assertThat(result).isInstanceOfSatisfying(MappingResult.Mapped.class, m -> {
@@ -311,7 +311,7 @@ class HearingResultedRequestMapperTest {
         final HearingResultedEvent event = Fixtures.event("hearing-resulted-enforcement.json");
 
         final MappingResult result = new HearingResultedRequestMapper(new PaymentTermsMapper(paymentTerms, new PaymentValueParser(paymentTerms)),
-                noCourtroomMapping(), nextHearingMapper(), new ParentGuardianMapper(), new JailDaysResolver(properties), noEnforcerCode())
+                noCourtroomMapping(), nextHearingMapper(), new ParentGuardianMapper(), new EmployerDetailsMapper(new HearingResultProperties()), new JailDaysResolver(properties), noEnforcerCode())
                 .map(event, select(event), codes, Optional.empty());
 
         assertThat(result).isInstanceOfSatisfying(MappingResult.Mapped.class, m -> assertThat(m.request().getResults()).singleElement()
@@ -331,7 +331,7 @@ class HearingResultedRequestMapperTest {
         final HearingResultedEvent event = Fixtures.event("hearing-resulted-enforcement.json");
 
         final MappingResult result = new HearingResultedRequestMapper(new PaymentTermsMapper(paymentTerms, new PaymentValueParser(paymentTerms)),
-                noCourtroomMapping(), nextHearingMapper(), new ParentGuardianMapper(), new JailDaysResolver(properties), noEnforcerCode())
+                noCourtroomMapping(), nextHearingMapper(), new ParentGuardianMapper(), new EmployerDetailsMapper(new HearingResultProperties()), new JailDaysResolver(properties), noEnforcerCode())
                 .map(event, select(event), codes, Optional.empty());
 
         assertThat(result).isInstanceOfSatisfying(MappingResult.Failed.class, f -> {
@@ -352,7 +352,7 @@ class HearingResultedRequestMapperTest {
         final HearingResultedEvent event = Fixtures.event("hearing-resulted-enforcement.json");
 
         final MappingResult result = new HearingResultedRequestMapper(new PaymentTermsMapper(paymentTerms, new PaymentValueParser(paymentTerms)),
-                noCourtroomMapping(), nextHearingMapper(), new ParentGuardianMapper(), new JailDaysResolver(properties), noEnforcerCode())
+                noCourtroomMapping(), nextHearingMapper(), new ParentGuardianMapper(), new EmployerDetailsMapper(new HearingResultProperties()), new JailDaysResolver(properties), noEnforcerCode())
                 .map(event, select(event), codes, Optional.empty());
 
         assertThat(result).isInstanceOfSatisfying(MappingResult.Mapped.class,
@@ -370,7 +370,7 @@ class HearingResultedRequestMapperTest {
         final HearingResultedEvent event = Fixtures.event("hearing-resulted-enforcement.json");
 
         final MappingResult result = new HearingResultedRequestMapper(new PaymentTermsMapper(paymentTerms, new PaymentValueParser(paymentTerms)),
-                noCourtroomMapping(), nextHearingMapper(), new ParentGuardianMapper(), new JailDaysResolver(properties), noEnforcerCode())
+                noCourtroomMapping(), nextHearingMapper(), new ParentGuardianMapper(), new EmployerDetailsMapper(new HearingResultProperties()), new JailDaysResolver(properties), noEnforcerCode())
                 .map(event, select(event), codes, Optional.empty());
 
         assertThat(result).isInstanceOfSatisfying(MappingResult.Mapped.class,
@@ -390,7 +390,7 @@ class HearingResultedRequestMapperTest {
         final HearingResultedEvent event = Fixtures.event("hearing-resulted-enforcement.json");
 
         final MappingResult result = new HearingResultedRequestMapper(new PaymentTermsMapper(paymentTerms, new PaymentValueParser(paymentTerms)),
-                noCourtroomMapping(), nextHearingMapper(), new ParentGuardianMapper(), noJailDays(),
+                noCourtroomMapping(), nextHearingMapper(), new ParentGuardianMapper(), new EmployerDetailsMapper(new HearingResultProperties()), noJailDays(),
                 new EnforcerCodeResolver(referenceData, new HearingResultProperties())).map(event, select(event), codes, Optional.empty());
 
         assertThat(result).isInstanceOfSatisfying(MappingResult.Mapped.class, m -> assertThat(m.request().getResults()).singleElement()
@@ -414,7 +414,7 @@ class HearingResultedRequestMapperTest {
         final HearingResultedEvent event = Fixtures.event("hearing-resulted-enforcement.json");
 
         final MappingResult result = new HearingResultedRequestMapper(new PaymentTermsMapper(paymentTerms, new PaymentValueParser(paymentTerms)),
-                noCourtroomMapping(), nextHearingMapper(), new ParentGuardianMapper(), noJailDays(),
+                noCourtroomMapping(), nextHearingMapper(), new ParentGuardianMapper(), new EmployerDetailsMapper(new HearingResultProperties()), noJailDays(),
                 new EnforcerCodeResolver(referenceData, new HearingResultProperties())).map(event, select(event), codes, Optional.empty());
 
         assertThat(result).isInstanceOfSatisfying(MappingResult.Mapped.class, m -> assertThat(m.request().getResults()).singleElement()
@@ -436,7 +436,7 @@ class HearingResultedRequestMapperTest {
         final HearingResultedEvent event = Fixtures.event("hearing-resulted-enforcement.json");
 
         final MappingResult result = new HearingResultedRequestMapper(new PaymentTermsMapper(paymentTerms, new PaymentValueParser(paymentTerms)),
-                noCourtroomMapping(), nextHearingMapper(), new ParentGuardianMapper(), noJailDays(),
+                noCourtroomMapping(), nextHearingMapper(), new ParentGuardianMapper(), new EmployerDetailsMapper(new HearingResultProperties()), noJailDays(),
                 new EnforcerCodeResolver(referenceData, new HearingResultProperties())).map(event, select(event), codes, Optional.empty());
 
         assertThat(result).isInstanceOfSatisfying(MappingResult.Failed.class, f -> {
@@ -460,7 +460,7 @@ class HearingResultedRequestMapperTest {
         final HearingResultedEvent event = Fixtures.event("hearing-resulted-enforcement.json");
 
         final MappingResult result = new HearingResultedRequestMapper(new PaymentTermsMapper(paymentTerms, new PaymentValueParser(paymentTerms)),
-                noCourtroomMapping(), nextHearingMapper(), new ParentGuardianMapper(), noJailDays(),
+                noCourtroomMapping(), nextHearingMapper(), new ParentGuardianMapper(), new EmployerDetailsMapper(new HearingResultProperties()), noJailDays(),
                 new EnforcerCodeResolver(referenceData, new HearingResultProperties())).map(event, select(event), codes, Optional.empty());
 
         assertThat(result).isInstanceOfSatisfying(MappingResult.Mapped.class,
@@ -512,7 +512,7 @@ class HearingResultedRequestMapperTest {
         final HearingResultedEvent event = Fixtures.event("hearing-resulted-enforcement.json");
 
         final MappingResult result = new HearingResultedRequestMapper(new PaymentTermsMapper(properties, new PaymentValueParser(properties)),
-                new CourtHearingLocationResolver(referenceData), nextHearingMapper(), new ParentGuardianMapper(), noJailDays(), noEnforcerCode()).map(event, select(event), SC_AND_WC,
+                new CourtHearingLocationResolver(referenceData), nextHearingMapper(), new ParentGuardianMapper(), new EmployerDetailsMapper(new HearingResultProperties()), noJailDays(), noEnforcerCode()).map(event, select(event), SC_AND_WC,
                 Optional.empty());
 
         assertThat(result).isInstanceOfSatisfying(MappingResult.Mapped.class,
@@ -527,7 +527,7 @@ class HearingResultedRequestMapperTest {
         final HearingResultedEvent event = new HearingResultedEvent(base.hearing(), false, base.sharedTime(), null);
 
         new HearingResultedRequestMapper(new PaymentTermsMapper(properties, new PaymentValueParser(properties)),
-                new CourtHearingLocationResolver(referenceData), nextHearingMapper(), new ParentGuardianMapper(), noJailDays(), noEnforcerCode()).map(event, select(event), SC_AND_WC,
+                new CourtHearingLocationResolver(referenceData), nextHearingMapper(), new ParentGuardianMapper(), new EmployerDetailsMapper(new HearingResultProperties()), noJailDays(), noEnforcerCode()).map(event, select(event), SC_AND_WC,
                 Optional.empty());
 
         verifyNoInteractions(referenceData);
@@ -593,7 +593,7 @@ class HearingResultedRequestMapperTest {
                         new HearingResultedEvent.JudicialResultPrompt("test-parent-guardian-to-pay", "parent to pay", parentToPay)))),
                 List.of());
         final MappingResult result = new HearingResultedRequestMapper(new PaymentTermsMapper(properties, new PaymentValueParser(properties)),
-                noCourtroomMapping(), nextHearingMapper(), new ParentGuardianMapper(), noJailDays(), noEnforcerCode())
+                noCourtroomMapping(), nextHearingMapper(), new ParentGuardianMapper(), new EmployerDetailsMapper(new HearingResultProperties()), noJailDays(), noEnforcerCode())
                 .map(event, select(event), codes, Optional.empty());
         assertThat(result).isInstanceOf(MappingResult.Mapped.class);
         return ((MappingResult.Mapped) result).request();
@@ -602,7 +602,7 @@ class HearingResultedRequestMapperTest {
     private static HearingResultedRequestMapper mapper() {
         final PaymentTermsProperties properties = new PaymentTermsProperties();
         return new HearingResultedRequestMapper(new PaymentTermsMapper(properties, new PaymentValueParser(properties)),
-                noCourtroomMapping(), nextHearingMapper(), new ParentGuardianMapper(), noJailDays(), noEnforcerCode());
+                noCourtroomMapping(), nextHearingMapper(), new ParentGuardianMapper(), new EmployerDetailsMapper(new HearingResultProperties()), noJailDays(), noEnforcerCode());
     }
 
     /** Reference data with no courtroom mapping: courtHearingLocation is the court centre's own code. */
