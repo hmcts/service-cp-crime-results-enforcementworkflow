@@ -191,11 +191,10 @@ public class HearingResultedRequestMapper {
     }
 
     private static Address addressOf(final Defendant defendant) {
-        if (defendant.personDefendant() != null && defendant.personDefendant().personDetails() != null) {
-            return defendant.personDefendant().personDetails().address();
-        }
-        return defendant.legalEntityDefendant() != null && defendant.legalEntityDefendant().organisation() != null
-                ? defendant.legalEntityDefendant().organisation().address() : null;
+        return defendant.personDefendant() != null && defendant.personDefendant().personDetails() != null
+                ? defendant.personDefendant().personDetails().address()
+                : defendant.legalEntityDefendant() != null && defendant.legalEntityDefendant().organisation() != null
+                        ? defendant.legalEntityDefendant().organisation().address() : null;
     }
 
     private static String withinLimit(final String value, final int maxLength) {
