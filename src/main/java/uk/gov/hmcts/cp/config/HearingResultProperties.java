@@ -102,6 +102,19 @@ public class HearingResultProperties {
     private List<String> employerEmailPromptReferences = new ArrayList<>();
     private String employerTelephonePromptReference;
 
+    /** CIMD-4254: the GOB result code whose {@code enforcement.transferLjaCode} is resolved from its own prompts below. */
+    private String transferLjaResultCode = "TFOOUT";
+
+    /**
+     * CIMD-4254: TFOOUT's destination court, read from its own captured prompts (the "Courthouse ..." NAMEADDRESS
+     * prompts) and matched against reference data's {@code /organisationunits} to find the court's {@code lja} code
+     * ({@code enforcement.transferLjaCode}). All four must be captured, or nothing is sent (constitution IX).
+     */
+    private List<String> transferCourtNamePromptReferences = new ArrayList<>(List.of("hCHOUSEOrganisationName"));
+    private List<String> transferCourtAddress1PromptReferences = new ArrayList<>(List.of("hCHOUSEAddress1"));
+    private List<String> transferCourtAddress2PromptReferences = new ArrayList<>(List.of("hCHOUSEAddress2"));
+    private List<String> transferCourtPostcodePromptReferences = new ArrayList<>(List.of("hCHOUSEPostCode"));
+
     /** A SENDING row older than this is stale and is marked FAILED (INTERRUPTED), never resent (research.md R19). */
     private Duration staleSendingThreshold = Duration.ofMinutes(5);
 

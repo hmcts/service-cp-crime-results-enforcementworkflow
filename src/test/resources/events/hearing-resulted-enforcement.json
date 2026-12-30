@@ -82,6 +82,38 @@
                         "durationSequence": 1,
                         "type": "INT",
                         "value": "90 Days"
+                      },
+                      {
+                        "judicialResultPromptTypeId": "66868c04-72c4-46d9-a4fc-860a82107475",
+                        "label": "Courthouse organisation name",
+                        "promptReference": "hCHOUSEOrganisationName",
+                        "promptSequence": 100,
+                        "type": "NAMEADDRESS",
+                        "value": "Lavender Hill Magistrates' Court"
+                      },
+                      {
+                        "judicialResultPromptTypeId": "66868c04-72c4-46d9-a4fc-860a82107475",
+                        "label": "Courthouse address line 1",
+                        "promptReference": "hCHOUSEAddress1",
+                        "promptSequence": 100,
+                        "type": "NAMEADDRESS",
+                        "value": "176A Lavender Hill"
+                      },
+                      {
+                        "judicialResultPromptTypeId": "66868c04-72c4-46d9-a4fc-860a82107475",
+                        "label": "Courthouse address line 2",
+                        "promptReference": "hCHOUSEAddress2",
+                        "promptSequence": 100,
+                        "type": "NAMEADDRESS",
+                        "value": "London"
+                      },
+                      {
+                        "judicialResultPromptTypeId": "66868c04-72c4-46d9-a4fc-860a82107475",
+                        "label": "Courthouse post code",
+                        "promptReference": "hCHOUSEPostCode",
+                        "promptSequence": 100,
+                        "type": "NAMEADDRESS",
+                        "value": "SW11 1JU"
                       }
                     ],
                     "judicialResultId": "aaaaaaa1-0000-0000-0000-000000000001",

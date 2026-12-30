@@ -1,5 +1,5 @@
 {
-  "description": "TFOUT and WWDN reach GOB as TFOOUT and WDN, from reference data's libraCode (US1 scenario 4, FR-008, R21); the NOWS items are looked up by the CP shortCode: TFOUT asks for its Confluence \"Data required from GOB\" table row (Account Balance), WWDN has no row",
+  "description": "TFOUT and WWDN reach GOB as TFOOUT and WDN, from reference data's libraCode (US1 scenario 4, FR-008, R21); the NOWS items are looked up by the CP shortCode: TFOUT asks for its Confluence \"Data required from GOB\" table row (Account Balance), WWDN has no row; CIMD-4254: TFOOUT's destination-court prompts (on the shared event fixture) resolve enforcement.transferLjaCode via the stubbed organisationUnits",
   "event": "events/hearing-resulted-enforcement.json",
   "referenceData": {
     "11111111-1111-1111-1111-111111111111": {
@@ -11,6 +11,15 @@
       "libraCode": "WDN"
     }
   },
+  "organisationUnits": [
+    {
+      "oucodeL3Name": "Lavender Hill Magistrates' Court",
+      "address1": "176A Lavender Hill",
+      "address2": "London",
+      "postcode": "SW11 1JU",
+      "lja": "2577"
+    }
+  ],
   "gateway": {
     "status": 200,
     "body": {

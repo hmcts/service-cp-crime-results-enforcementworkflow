@@ -16,7 +16,8 @@
     "nationalInsuranceNumber": "QQ123456C"
   },
   "enforcement": {
-    "prisonSentenceIndicator": "N"
+    "prisonSentenceIndicator": "N",
+    "transferLjaCode": 2577
   },
   "results": [
     {

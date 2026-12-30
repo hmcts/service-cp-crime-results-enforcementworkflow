@@ -289,7 +289,7 @@ class HearingResultedRequestMapperTest {
         final HearingResultedEvent event = Fixtures.event("hearing-resulted-enforcement.json");
 
         final MappingResult result = new HearingResultedRequestMapper(new PaymentTermsMapper(properties, new PaymentValueParser(properties)),
-                noCourtroomMapping(), nextHearingMapper(), new ParentGuardianMapper(), new EmployerDetailsMapper(new HearingResultProperties()), noJailDays(), noEnforcerCode())
+                noCourtroomMapping(), nextHearingMapper(), new ParentGuardianMapper(), new EmployerDetailsMapper(new HearingResultProperties()), noJailDays(), noEnforcerCode(), noTransferLjaCode())
                 .map(event, select(event), codes, Optional.empty());
 
         assertThat(result).isInstanceOfSatisfying(MappingResult.Mapped.class, m -> {
@@ -311,7 +311,7 @@ class HearingResultedRequestMapperTest {
         final HearingResultedEvent event = Fixtures.event("hearing-resulted-enforcement.json");
 
         final MappingResult result = new HearingResultedRequestMapper(new PaymentTermsMapper(paymentTerms, new PaymentValueParser(paymentTerms)),
-                noCourtroomMapping(), nextHearingMapper(), new ParentGuardianMapper(), new EmployerDetailsMapper(new HearingResultProperties()), new JailDaysResolver(properties), noEnforcerCode())
+                noCourtroomMapping(), nextHearingMapper(), new ParentGuardianMapper(), new EmployerDetailsMapper(new HearingResultProperties()), new JailDaysResolver(properties), noEnforcerCode(), noTransferLjaCode())
                 .map(event, select(event), codes, Optional.empty());
 
         assertThat(result).isInstanceOfSatisfying(MappingResult.Mapped.class, m -> assertThat(m.request().getResults()).singleElement()
@@ -331,7 +331,7 @@ class HearingResultedRequestMapperTest {
         final HearingResultedEvent event = Fixtures.event("hearing-resulted-enforcement.json");
 
         final MappingResult result = new HearingResultedRequestMapper(new PaymentTermsMapper(paymentTerms, new PaymentValueParser(paymentTerms)),
-                noCourtroomMapping(), nextHearingMapper(), new ParentGuardianMapper(), new EmployerDetailsMapper(new HearingResultProperties()), new JailDaysResolver(properties), noEnforcerCode())
+                noCourtroomMapping(), nextHearingMapper(), new ParentGuardianMapper(), new EmployerDetailsMapper(new HearingResultProperties()), new JailDaysResolver(properties), noEnforcerCode(), noTransferLjaCode())
                 .map(event, select(event), codes, Optional.empty());
 
         assertThat(result).isInstanceOfSatisfying(MappingResult.Failed.class, f -> {
@@ -352,7 +352,7 @@ class HearingResultedRequestMapperTest {
         final HearingResultedEvent event = Fixtures.event("hearing-resulted-enforcement.json");
 
         final MappingResult result = new HearingResultedRequestMapper(new PaymentTermsMapper(paymentTerms, new PaymentValueParser(paymentTerms)),
-                noCourtroomMapping(), nextHearingMapper(), new ParentGuardianMapper(), new EmployerDetailsMapper(new HearingResultProperties()), new JailDaysResolver(properties), noEnforcerCode())
+                noCourtroomMapping(), nextHearingMapper(), new ParentGuardianMapper(), new EmployerDetailsMapper(new HearingResultProperties()), new JailDaysResolver(properties), noEnforcerCode(), noTransferLjaCode())
                 .map(event, select(event), codes, Optional.empty());
 
         assertThat(result).isInstanceOfSatisfying(MappingResult.Mapped.class,
@@ -370,7 +370,7 @@ class HearingResultedRequestMapperTest {
         final HearingResultedEvent event = Fixtures.event("hearing-resulted-enforcement.json");
 
         final MappingResult result = new HearingResultedRequestMapper(new PaymentTermsMapper(paymentTerms, new PaymentValueParser(paymentTerms)),
-                noCourtroomMapping(), nextHearingMapper(), new ParentGuardianMapper(), new EmployerDetailsMapper(new HearingResultProperties()), new JailDaysResolver(properties), noEnforcerCode())
+                noCourtroomMapping(), nextHearingMapper(), new ParentGuardianMapper(), new EmployerDetailsMapper(new HearingResultProperties()), new JailDaysResolver(properties), noEnforcerCode(), noTransferLjaCode())
                 .map(event, select(event), codes, Optional.empty());
 
         assertThat(result).isInstanceOfSatisfying(MappingResult.Mapped.class,
@@ -391,7 +391,7 @@ class HearingResultedRequestMapperTest {
 
         final MappingResult result = new HearingResultedRequestMapper(new PaymentTermsMapper(paymentTerms, new PaymentValueParser(paymentTerms)),
                 noCourtroomMapping(), nextHearingMapper(), new ParentGuardianMapper(), new EmployerDetailsMapper(new HearingResultProperties()), noJailDays(),
-                new EnforcerCodeResolver(referenceData, new HearingResultProperties())).map(event, select(event), codes, Optional.empty());
+                new EnforcerCodeResolver(referenceData, new HearingResultProperties()), noTransferLjaCode()).map(event, select(event), codes, Optional.empty());
 
         assertThat(result).isInstanceOfSatisfying(MappingResult.Mapped.class, m -> assertThat(m.request().getResults()).singleElement()
                 .satisfies(r -> assertThat(r.getEnforcerCode()).isEqualByComparingTo(BigDecimal.valueOf(500))));
@@ -415,7 +415,7 @@ class HearingResultedRequestMapperTest {
 
         final MappingResult result = new HearingResultedRequestMapper(new PaymentTermsMapper(paymentTerms, new PaymentValueParser(paymentTerms)),
                 noCourtroomMapping(), nextHearingMapper(), new ParentGuardianMapper(), new EmployerDetailsMapper(new HearingResultProperties()), noJailDays(),
-                new EnforcerCodeResolver(referenceData, new HearingResultProperties())).map(event, select(event), codes, Optional.empty());
+                new EnforcerCodeResolver(referenceData, new HearingResultProperties()), noTransferLjaCode()).map(event, select(event), codes, Optional.empty());
 
         assertThat(result).isInstanceOfSatisfying(MappingResult.Mapped.class, m -> assertThat(m.request().getResults()).singleElement()
                 .satisfies(r -> assertThat(r.getEnforcerCode()).isEqualByComparingTo(BigDecimal.valueOf(906))));
@@ -437,7 +437,7 @@ class HearingResultedRequestMapperTest {
 
         final MappingResult result = new HearingResultedRequestMapper(new PaymentTermsMapper(paymentTerms, new PaymentValueParser(paymentTerms)),
                 noCourtroomMapping(), nextHearingMapper(), new ParentGuardianMapper(), new EmployerDetailsMapper(new HearingResultProperties()), noJailDays(),
-                new EnforcerCodeResolver(referenceData, new HearingResultProperties())).map(event, select(event), codes, Optional.empty());
+                new EnforcerCodeResolver(referenceData, new HearingResultProperties()), noTransferLjaCode()).map(event, select(event), codes, Optional.empty());
 
         assertThat(result).isInstanceOfSatisfying(MappingResult.Failed.class, f -> {
             assertThat(f.reason()).isEqualTo(MappingFailureReason.ENFORCER_CODE_MISSING);
@@ -461,10 +461,62 @@ class HearingResultedRequestMapperTest {
 
         final MappingResult result = new HearingResultedRequestMapper(new PaymentTermsMapper(paymentTerms, new PaymentValueParser(paymentTerms)),
                 noCourtroomMapping(), nextHearingMapper(), new ParentGuardianMapper(), new EmployerDetailsMapper(new HearingResultProperties()), noJailDays(),
-                new EnforcerCodeResolver(referenceData, new HearingResultProperties())).map(event, select(event), codes, Optional.empty());
+                new EnforcerCodeResolver(referenceData, new HearingResultProperties()), noTransferLjaCode()).map(event, select(event), codes, Optional.empty());
 
         assertThat(result).isInstanceOfSatisfying(MappingResult.Mapped.class,
                 m -> assertThat(m.request().getResults()).singleElement().satisfies(r -> assertThat(r.getEnforcerCode()).isNull()));
+    }
+
+    // CIMD-4254: a TFOOUT result's destination-court prompts, matched against reference data, set enforcement.transferLjaCode
+    @Test
+    void tfoout_result_should_set_transfer_lja_code_on_enforcement() {
+        final ReferenceDataClient referenceData = mock(ReferenceDataClient.class);
+        when(referenceData.findLjaCodeByCourtHouseDetails("Lavender Hill Magistrates' Court", "176A Lavender Hill", "London", "SW11 1JU"))
+                .thenReturn(Optional.of("2577"));
+        final ResolvedCodes codes = ResolvedCodes.fromResults(List.of(new ResolvedResult(null, UUID.randomUUID(), UUID.randomUUID(),
+                "TFOOUT", "TFOOUT", false, LocalDate.of(2026, 12, 29), List.of(
+                        new HearingResultedEvent.JudicialResultPrompt("hCHOUSEOrganisationName", "Courthouse", "Lavender Hill Magistrates' Court"),
+                        new HearingResultedEvent.JudicialResultPrompt("hCHOUSEAddress1", "Courthouse", "176A Lavender Hill"),
+                        new HearingResultedEvent.JudicialResultPrompt("hCHOUSEAddress2", "Courthouse", "London"),
+                        new HearingResultedEvent.JudicialResultPrompt("hCHOUSEPostCode", "Courthouse", "SW11 1JU")))), List.of());
+        final PaymentTermsProperties paymentTerms = new PaymentTermsProperties();
+        final HearingResultedEvent event = Fixtures.event("hearing-resulted-enforcement.json");
+
+        final MappingResult result = new HearingResultedRequestMapper(new PaymentTermsMapper(paymentTerms, new PaymentValueParser(paymentTerms)),
+                noCourtroomMapping(), nextHearingMapper(), new ParentGuardianMapper(), new EmployerDetailsMapper(new HearingResultProperties()), noJailDays(),
+                noEnforcerCode(), new TransferLjaCodeResolver(new HearingResultProperties(), referenceData))
+                .map(event, select(event), codes, Optional.empty());
+
+        assertThat(result).isInstanceOfSatisfying(MappingResult.Mapped.class,
+                m -> assertThat(m.request().getEnforcement().getTransferLjaCode()).isEqualByComparingTo(BigDecimal.valueOf(2577)));
+    }
+
+    @Test
+    void non_tfoout_result_should_not_set_transfer_lja_code() {
+        assertThat(mapped(Fixtures.event("hearing-resulted-enforcement.json")).getEnforcement().getTransferLjaCode()).isNull();
+    }
+
+    // CIMD-4254: a TFOOUT result whose destination court cannot be matched in reference data makes the submission unsendable
+    @Test
+    void unresolvable_tfoout_result_should_make_the_submission_unsendable() {
+        final ReferenceDataClient referenceData = mock(ReferenceDataClient.class);
+        when(referenceData.findLjaCodeByCourtHouseDetails(any(), any(), any(), any())).thenReturn(Optional.empty());
+        final ResolvedCodes codes = ResolvedCodes.fromResults(List.of(new ResolvedResult(null, UUID.randomUUID(), UUID.randomUUID(),
+                "TFOOUT", "TFOOUT", false, LocalDate.of(2026, 12, 29), List.of(
+                        new HearingResultedEvent.JudicialResultPrompt("hCHOUSEOrganisationName", "Courthouse", "Unknown Court"),
+                        new HearingResultedEvent.JudicialResultPrompt("hCHOUSEAddress1", "Courthouse", "1 Unknown Road"),
+                        new HearingResultedEvent.JudicialResultPrompt("hCHOUSEAddress2", "Courthouse", "Nowhere"),
+                        new HearingResultedEvent.JudicialResultPrompt("hCHOUSEPostCode", "Courthouse", "ZZ1 1ZZ")))), List.of());
+        final PaymentTermsProperties paymentTerms = new PaymentTermsProperties();
+        final HearingResultedEvent event = Fixtures.event("hearing-resulted-enforcement.json");
+
+        final MappingResult result = new HearingResultedRequestMapper(new PaymentTermsMapper(paymentTerms, new PaymentValueParser(paymentTerms)),
+                noCourtroomMapping(), nextHearingMapper(), new ParentGuardianMapper(), new EmployerDetailsMapper(new HearingResultProperties()), noJailDays(),
+                noEnforcerCode(), new TransferLjaCodeResolver(new HearingResultProperties(), referenceData))
+                .map(event, select(event), codes, Optional.empty());
+
+        assertThat(result).isInstanceOfSatisfying(MappingResult.Failed.class,
+                f -> assertThat(f.reason()).isEqualTo(MappingFailureReason.TRANSFER_LJA_CODE_NOT_IN_LOOKUP));
     }
 
     // CIMD-4248 AC1, CIMD-4832: no personal defendant -> organisation mapped onto the same defendantDetails object.
@@ -512,7 +564,7 @@ class HearingResultedRequestMapperTest {
         final HearingResultedEvent event = Fixtures.event("hearing-resulted-enforcement.json");
 
         final MappingResult result = new HearingResultedRequestMapper(new PaymentTermsMapper(properties, new PaymentValueParser(properties)),
-                new CourtHearingLocationResolver(referenceData), nextHearingMapper(), new ParentGuardianMapper(), new EmployerDetailsMapper(new HearingResultProperties()), noJailDays(), noEnforcerCode()).map(event, select(event), SC_AND_WC,
+                new CourtHearingLocationResolver(referenceData), nextHearingMapper(), new ParentGuardianMapper(), new EmployerDetailsMapper(new HearingResultProperties()), noJailDays(), noEnforcerCode(), noTransferLjaCode()).map(event, select(event), SC_AND_WC,
                 Optional.empty());
 
         assertThat(result).isInstanceOfSatisfying(MappingResult.Mapped.class,
@@ -527,7 +579,7 @@ class HearingResultedRequestMapperTest {
         final HearingResultedEvent event = new HearingResultedEvent(base.hearing(), false, base.sharedTime(), null);
 
         new HearingResultedRequestMapper(new PaymentTermsMapper(properties, new PaymentValueParser(properties)),
-                new CourtHearingLocationResolver(referenceData), nextHearingMapper(), new ParentGuardianMapper(), new EmployerDetailsMapper(new HearingResultProperties()), noJailDays(), noEnforcerCode()).map(event, select(event), SC_AND_WC,
+                new CourtHearingLocationResolver(referenceData), nextHearingMapper(), new ParentGuardianMapper(), new EmployerDetailsMapper(new HearingResultProperties()), noJailDays(), noEnforcerCode(), noTransferLjaCode()).map(event, select(event), SC_AND_WC,
                 Optional.empty());
 
         verifyNoInteractions(referenceData);
@@ -593,7 +645,7 @@ class HearingResultedRequestMapperTest {
                         new HearingResultedEvent.JudicialResultPrompt("test-parent-guardian-to-pay", "parent to pay", parentToPay)))),
                 List.of());
         final MappingResult result = new HearingResultedRequestMapper(new PaymentTermsMapper(properties, new PaymentValueParser(properties)),
-                noCourtroomMapping(), nextHearingMapper(), new ParentGuardianMapper(), new EmployerDetailsMapper(new HearingResultProperties()), noJailDays(), noEnforcerCode())
+                noCourtroomMapping(), nextHearingMapper(), new ParentGuardianMapper(), new EmployerDetailsMapper(new HearingResultProperties()), noJailDays(), noEnforcerCode(), noTransferLjaCode())
                 .map(event, select(event), codes, Optional.empty());
         assertThat(result).isInstanceOf(MappingResult.Mapped.class);
         return ((MappingResult.Mapped) result).request();
@@ -602,7 +654,7 @@ class HearingResultedRequestMapperTest {
     private static HearingResultedRequestMapper mapper() {
         final PaymentTermsProperties properties = new PaymentTermsProperties();
         return new HearingResultedRequestMapper(new PaymentTermsMapper(properties, new PaymentValueParser(properties)),
-                noCourtroomMapping(), nextHearingMapper(), new ParentGuardianMapper(), new EmployerDetailsMapper(new HearingResultProperties()), noJailDays(), noEnforcerCode());
+                noCourtroomMapping(), nextHearingMapper(), new ParentGuardianMapper(), new EmployerDetailsMapper(new HearingResultProperties()), noJailDays(), noEnforcerCode(), noTransferLjaCode());
     }
 
     /** Reference data with no courtroom mapping: courtHearingLocation is the court centre's own code. */
@@ -622,6 +674,12 @@ class HearingResultedRequestMapperTest {
      * enforcerCode (CIMD-4256 fixtures are unrelated to this mapper's other tests, which have their own). */
     private static EnforcerCodeResolver noEnforcerCode() {
         return new EnforcerCodeResolver(mock(ReferenceDataClient.class), new HearingResultProperties());
+    }
+
+    /** No GOB code taken as TFOOUT here: CIMD-4254 fixtures are unrelated to this mapper's other tests, which have
+     * their own dedicated tests. */
+    private static TransferLjaCodeResolver noTransferLjaCode() {
+        return new TransferLjaCodeResolver(new HearingResultProperties(), mock(ReferenceDataClient.class));
     }
 
     private static SelectionResult.Selected select(final HearingResultedEvent event) {

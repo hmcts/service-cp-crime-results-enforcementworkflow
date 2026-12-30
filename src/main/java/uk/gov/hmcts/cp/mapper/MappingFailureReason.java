@@ -30,5 +30,11 @@ public enum MappingFailureReason {
     /** An Enforcement-group result's {@code enforcerCode} prompt was captured more than once with disagreeing values. */
     ENFORCER_CODE_CONFLICTING,
     /** An Enforcement-group result's captured {@code enforcerCode} value matches no element of its fixed list (CIMD-4256 AC5). */
-    ENFORCER_CODE_NOT_IN_LOOKUP
+    ENFORCER_CODE_NOT_IN_LOOKUP,
+    /** A TFOOUT result's destination-court name/address/postcode prompts were not all captured (CIMD-4254). */
+    TRANSFER_LJA_CODE_MISSING,
+    /** A TFOOUT result's captured destination-court details match no - or more than one - reference-data organisation unit (CIMD-4254). */
+    TRANSFER_LJA_CODE_NOT_IN_LOOKUP,
+    /** A TFOOUT result's matched organisation unit's {@code lja} is not a number (CIMD-4254). */
+    TRANSFER_LJA_CODE_UNREADABLE
 }
