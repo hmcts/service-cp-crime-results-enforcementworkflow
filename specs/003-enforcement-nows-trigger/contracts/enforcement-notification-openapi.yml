@@ -88,7 +88,6 @@ components:
         - hearingId
         - hearingDate
         - isReshare
-        - nows
       properties:
         hearingId:
           type: string
@@ -104,7 +103,17 @@ components:
             GOB data received for the first-time result to hearing-nows (CIMD-4530, decided 2026-10-22).
         nows:
           type: array
-          description: The share's enforcement NOW requests. requestId values must be unique (400 otherwise).
+          nullable: true
+          description: >-
+            The share's enforcement NOW requests. requestId values must be unique (400 otherwise). Optional -
+            CIMD-4834, 2026-12-30: an Enforcement case hearing-resulted event that built no enforcement NOW (no
+            subscription, or a reshare without amended results) still notifies, so GOB submission is not skipped;
+            the caller omits nows entirely for that case rather than sending an empty array, so minItems below
+            keeps applying whenever nows is present. (nows was previously required; matches the authoritative
+            api-cp-crime-results-enforcementgateway copy, openapi-spec.yml tag enforcement-notification, updated
+            the same way. The generated Java model consumed by this repo still comes from the pinned jar
+            uk.gov.hmcts.cp:api-cp-crime-results-enforcementgateway:0.0.0-8c4b55b in build.gradle, predating this
+            fix - this .yml copy is documentation only until that dependency version is bumped.)
           minItems: 1
           maxItems: 50
           items:

@@ -80,6 +80,65 @@ class NotificationServiceTest {
         verify(tasks, never()).queueProcess(any());
     }
 
+    // CIMD-4834: an Enforcement case hearing-resulted event with no enforcement NOW built still notifies, with an
+    // empty nows list - it has no request id to store, but is otherwise stored and queued like any other notification
+    @Test
+    void empty_nows_notification_should_be_stored_and_queued() {
+        final UUID id = service.notify(CALLER, notification());
+
+        verify(notifications).saveAndFlush(org.mockito.ArgumentMatchers.argThat((EnforcementNotificationEntity n) ->
+                n.getId().equals(id) && n.getStatus() == NotificationStatus.RECEIVED && n.getHearingId().equals(HEARING_ID)));
+        verify(nows, never()).saveAndFlush(any());
+        verify(tasks).queueProcess(id);
+        verify(resultNotificationTasks).queueResolve(id);
+    }
+
+    // CIMD-4834: a notification with no nows carries no request id to look up by, so a retry/replay of the same
+    // share is instead recognised by (hearingId, hearingDate, isReshare), matching an earlier notification of that
+    // share which itself also has no NOWs
+    @Test
+    void repeated_empty_nows_notification_should_return_the_earlier_id_and_do_nothing() {
+        final UUID earlier = UUID.randomUUID();
+        when(notifications.findByHearingIdAndHearingDateAndReshareOrderByReceivedAtAsc(HEARING_ID, LocalDate.parse("2026-10-19"), false))
+                .thenReturn(List.of(stored(earlier, HEARING_ID)));
+        when(nows.findByNotificationId(earlier)).thenReturn(List.of());
+
+        assertThat(service.notify(CALLER, notification())).isEqualTo(earlier);
+
+        verify(notifications, never()).saveAndFlush(any());
+        verify(tasks, never()).queueProcess(any());
+    }
+
+    // an earlier notification of the same share that did carry NOWs is a different, legitimate notification, not a
+    // repeat of this empty one
+    @Test
+    void empty_nows_notification_should_not_match_an_earlier_notification_that_has_nows() {
+        final UUID earlier = UUID.randomUUID();
+        when(notifications.findByHearingIdAndHearingDateAndReshareOrderByReceivedAtAsc(HEARING_ID, LocalDate.parse("2026-10-19"), false))
+                .thenReturn(List.of(stored(earlier, HEARING_ID)));
+        when(nows.findByNotificationId(earlier)).thenReturn(
+                List.of(new EnforcementNotificationNowEntity(UUID.randomUUID(), earlier, MASTER_DEFENDANT_ID)));
+
+        final UUID id = service.notify(CALLER, notification());
+
+        assertThat(id).isNotEqualTo(earlier);
+        verify(notifications).saveAndFlush(any());
+        verify(tasks).queueProcess(id);
+    }
+
+    // CIMD-4834: nows is optional in the contract; the generated model returns null, not an empty list, when the
+    // caller omits it - must be treated the same as empty, not thrown as a NullPointerException
+    @Test
+    void null_nows_notification_should_be_treated_as_empty_and_stored_and_queued() {
+        final UUID id = service.notify(CALLER, notification().nows(null));
+
+        verify(notifications).saveAndFlush(org.mockito.ArgumentMatchers.argThat((EnforcementNotificationEntity n) ->
+                n.getId().equals(id) && n.getStatus() == NotificationStatus.RECEIVED && n.getHearingId().equals(HEARING_ID)));
+        verify(nows, never()).saveAndFlush(any());
+        verify(tasks).queueProcess(id);
+        verify(resultNotificationTasks).queueResolve(id);
+    }
+
     @Test
     void reshare_flag_should_be_stored() {
         service.notify(CALLER, notification(UUID.randomUUID()).isReshare(true));
