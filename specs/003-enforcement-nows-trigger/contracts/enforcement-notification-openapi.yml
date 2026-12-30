@@ -111,9 +111,9 @@ components:
             the caller omits nows entirely for that case rather than sending an empty array, so minItems below
             keeps applying whenever nows is present. (nows was previously required; matches the authoritative
             api-cp-crime-results-enforcementgateway copy, openapi-spec.yml tag enforcement-notification, updated
-            the same way. The generated Java model consumed by this repo still comes from the pinned jar
-            uk.gov.hmcts.cp:api-cp-crime-results-enforcementgateway:0.0.0-8c4b55b in build.gradle, predating this
-            fix - this .yml copy is documentation only until that dependency version is bumped.)
+            the same way - PR #61, merge bfbdb04. build.gradle now depends on
+            uk.gov.hmcts.cp:api-cp-crime-results-enforcementgateway:0.0.0-bfbdb04, so this is enforced by the
+            generated model, not just documented here.)
           minItems: 1
           maxItems: 50
           items:
