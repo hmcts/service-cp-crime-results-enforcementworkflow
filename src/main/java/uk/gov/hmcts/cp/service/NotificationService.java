@@ -68,16 +68,18 @@ public class NotificationService {
      */
     private Optional<UUID> existingFor(final List<UUID> requestIds, final EnforcementNotification notification) {
         final List<EnforcementNotificationNowEntity> known = nowRepository.findByRequestIdIn(requestIds);
-        Optional<UUID> existing = Optional.empty();
-        if (!known.isEmpty()) {
+        final Optional<UUID> existing;
+        if (known.isEmpty()) {
+            existing = requestIds.isEmpty() ? existingForEmptyNows(notification) : Optional.empty();
+        } else {
             final Set<UUID> notificationIds = new HashSet<>();
             known.forEach(now -> notificationIds.add(now.getNotificationId()));
             if (known.size() != requestIds.size() || notificationIds.size() != 1) {
                 throw new NotificationRejectedException(NotificationRejectedException.Reason.CONFLICT,
                         "some requestIds belong to an earlier notification");
             }
-            existing = Optional.of(notificationIds.iterator().next());
-            final boolean sameShare = notificationRepository.findById(existing.get())
+            final UUID existingId = notificationIds.iterator().next();
+            final boolean sameShare = notificationRepository.findById(existingId)
                     .filter(earlier -> earlier.getHearingId().equals(notification.getHearingId())
                             && earlier.getHearingDate().equals(notification.getHearingDate())
                             && earlier.isReshare() == Boolean.TRUE.equals(notification.getIsReshare()))
@@ -86,13 +88,12 @@ public class NotificationService {
                 throw new NotificationRejectedException(NotificationRejectedException.Reason.CONFLICT,
                         "requestIds belong to an earlier notification for another hearing, date or reshare flag");
             }
-            if (!sameNows(nowRepository.findByNotificationId(existing.get()), notification)) {
+            if (!sameNows(nowRepository.findByNotificationId(existingId), notification)) {
                 throw new NotificationRejectedException(NotificationRejectedException.Reason.CONFLICT,
                         "requestIds belong to an earlier notification with other request ids or master defendants");
             }
-            log.info("Enforcement notification {} repeated ({} NOW request(s)); no effect", existing.get(), requestIds.size());
-        } else if (requestIds.isEmpty()) {
-            existing = existingForEmptyNows(notification);
+            log.info("Enforcement notification {} repeated ({} NOW request(s)); no effect", existingId, requestIds.size());
+            existing = Optional.of(existingId);
         }
         return existing;
     }
