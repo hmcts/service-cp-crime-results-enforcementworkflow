@@ -67,6 +67,8 @@ class ScenarioIntegrationTest extends EmbeddedBrokerIntegrationTestBase {
     private static final String ANY_DEFINITION = "*";
     /** CIMD-4256/CIMD-4456: the single fixed-list endpoint (no by-id filter), matching {@code ReferenceDataClient}'s own path. */
     private static final String FIXED_LIST_PATH = "/referencedata-query-api/query/api/rest/referencedata/fixed-list";
+    /** CIMD-4254: the single organisation-units endpoint (no name/address/postcode filter), matching {@code ReferenceDataClient}'s own path. */
+    private static final String ORGANISATION_UNITS_PATH = "/referencedata-query-api/query/api/rest/referencedata/organisationunits";
     /**
      * Defendant PII in the enforcement fixture and the fixtures derived from it, and GOB account data: the account number
      * (the defendant's prosecutionAuthorityReference, sent to GOB and published to hearing-nows) and GOB's balance.
@@ -119,6 +121,9 @@ class ScenarioIntegrationTest extends EmbeddedBrokerIntegrationTestBase {
         scenario.courtCentres().forEach(ScenarioIntegrationTest::stubCourtCentre);
         if (!scenario.fixedLists().isEmpty()) {
             stubFixedLists(scenario.fixedLists());
+        }
+        if (!scenario.organisationUnits().isEmpty()) {
+            stubOrganisationUnits(scenario.organisationUnits());
         }
         if (scenario.gateway() != null) {
             stubGatewayReply(scenario.gateway());
@@ -327,6 +332,23 @@ class ScenarioIntegrationTest extends EmbeddedBrokerIntegrationTestBase {
                 .collect(java.util.stream.Collectors.joining(","));
     }
 
+    /**
+     * CIMD-4254: the one {@code /organisationunits} endpoint answers with every organisation unit the scenario gives
+     * (there is no name/address/postcode filter server-side, so every lookup reads the whole collection and matches
+     * client-side). Each unit is {@code {oucodeL3Name, address1, address2, postcode, lja}}.
+     */
+    private static void stubOrganisationUnits(final List<JsonNode> organisationUnits) {
+        final String collection = organisationUnits.stream()
+                .map(unit -> "{\"oucodeL3Name\":\"" + unit.path("oucodeL3Name").asString() + "\",\"address1\":\""
+                        + unit.path("address1").asString() + "\",\"address2\":\"" + unit.path("address2").asString()
+                        + "\",\"postcode\":\"" + unit.path("postcode").asString() + "\",\"lja\":\"" + unit.path("lja").asString() + "\"}")
+                .collect(java.util.stream.Collectors.joining(","));
+        STUBS.stubFor(get(urlPathEqualTo(ORGANISATION_UNITS_PATH))
+                .withHeader("Accept", equalTo("application/vnd.referencedata.query.organisationunits+json"))
+                .willReturn(aResponse().withStatus(200).withHeader("Content-Type", "application/vnd.referencedata.query.organisationunits+json")
+                        .withBody("{\"organisationunits\":[" + collection + "]}")));
+    }
+
     /** CIMD-4667: a courtroom's OU code (text) answers 200; {@code {"status": N}} answers with that status; unlisted rooms 404. */
     private static void stubCourtroomOuCode(final String roomId, final JsonNode answer) {
         final ResponseDefinitionBuilder response = answer.isString()
@@ -423,12 +445,14 @@ class ScenarioIntegrationTest extends EmbeddedBrokerIntegrationTestBase {
      * @param courtrooms    courtroom id → its OU code, or {@code {"status": N}}; unlisted rooms answer 404 (CIMD-4667)
      * @param courtCentres  courthouse name → {@code {"id", "oucode", "courtrooms": {name: id}}}; unlisted names answer 404 (CIMD-4668)
      * @param fixedLists    fixed-list id → its {@code elements}, each {@code {code, value}} (CIMD-4256/CIMD-4456)
+     * @param organisationUnits a TFOOUT result's destination court(s), each {@code {oucodeL3Name, address1, address2,
+     *                      postcode, lja}} (CIMD-4254); unmatched courthouse details give no transferLjaCode
      * @param gateway       the gateway's reply; omitted when the scenario must not reach the gateway
      * @param restart       feature 008: every share is parked, then support restarts them; {@code expected} is the state after
      */
     private record Scenario(String description, String event, List<String> events, Map<String, JsonNode> referenceData,
                             Map<String, JsonNode> courtrooms, Map<String, JsonNode> courtCentres, Map<String, JsonNode> fixedLists,
-                            GatewayReply gateway, Restart restart, Expected expected) {
+                            List<JsonNode> organisationUnits, GatewayReply gateway, Restart restart, Expected expected) {
         Scenario {
             if ((event == null) == (events == null)) {
                 throw new IllegalArgumentException("give exactly one of event and events");
@@ -437,6 +461,7 @@ class ScenarioIntegrationTest extends EmbeddedBrokerIntegrationTestBase {
             courtrooms = courtrooms == null ? Map.of() : courtrooms;
             courtCentres = courtCentres == null ? Map.of() : courtCentres;
             fixedLists = fixedLists == null ? Map.of() : fixedLists;
+            organisationUnits = organisationUnits == null ? List.of() : organisationUnits;
         }
 
         List<String> eventsInOrder() {
