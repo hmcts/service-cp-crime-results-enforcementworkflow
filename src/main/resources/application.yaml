@@ -173,6 +173,9 @@ cp:
     # `defendant` entity (vehicle make, account notes, imposing court, parent/guardian), not the account number.)
     nows-data-items-by-short-code:
       ABDC: [Account Number, Account Balance]
+      # CIMD-4592/CIMD-4594-style clone: ENFABDC is ABDC's Enforcement-only shortCode (libraCode ABDC), resolved
+      # separately from ABDC - this map is keyed by CP shortCode, so ABDC's own row does not cover it.
+      ENFABDC: [Account Number, Account Balance]
       ACF: [Account Number, Account Balance, Account Offences and Penalties]
       AEC: [Account Number]
       AEO: [Account Number, Account History]
