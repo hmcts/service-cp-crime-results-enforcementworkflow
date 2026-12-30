@@ -18,6 +18,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * Looks up a result's definition in reference data: {@code GET /result-definitions/{id}?on=} with the
@@ -40,6 +41,12 @@ import java.util.concurrent.ConcurrentHashMap;
  * {@code resultDefinitionGroup}, a direct {@code enforcerCode} and {@code prompts} can be read from the same cached
  * call; {@link #findFixedListCode} resolves a prompt's captured label to its fixed-list {@code code} via
  * {@code GET /fixed-list?on=}, cached per date (the endpoint returns every list, there is no by-id filter).
+ * <p>
+ * CIMD-4254: {@link #findLjaCodeByCourtHouseDetails} resolves a TFOOUT result's destination court's {@code lja} code
+ * (GOB's {@code enforcement.transferLjaCode}) via {@code GET /organisationunits} - that endpoint only filters
+ * server-side by oucode (cpp-context-reference-data's own query view takes no name/address/postcode parameter), so,
+ * exactly like {@link #findFixedListCode}, the whole collection is fetched once and matched client-side; unlike
+ * {@code /fixed-list} it carries no {@code on} date, so it is cached as a single list, not per date.
  */
 @Slf4j
 @Component
@@ -69,6 +76,13 @@ public class ReferenceDataClient {
     /* default */ static final String FIXED_LIST_PATH = "/referencedata-query-api/query/api/rest/referencedata/fixed-list";
     private static final String ACCEPT_FIXED_LIST = "application/vnd.referencedata.get-all-fixed-list+json";
 
+    // CIMD-4254: the organisation-unit-by-courthouse-details lookup for TFOOUT's transferLjaCode. The endpoint returns
+    // every organisation unit (no name/address/postcode filter server-side), so the whole collection is cached, once.
+    /* default */ static final String ORGANISATION_UNITS_PATH = "/referencedata-query-api/query/api/rest/referencedata/organisationunits";
+    private static final String ACCEPT_ORGANISATION_UNITS = "application/vnd.referencedata.query.organisationunits+json";
+    /** Never guessed between several candidates (constitution IX): a courthouse-details match must be exactly this many. */
+    private static final int SINGLE_MATCH = 1;
+
     private final RestClient restClient;
     private final String cjscppuid;
     // TEMP DIAGNOSTICS: kept only to log the url on failures
@@ -76,6 +90,7 @@ public class ReferenceDataClient {
     private final Map<CacheKey, Optional<ResultDefinition>> cache = new ConcurrentHashMap<>();
     private final Map<String, CourtCentre> courtCentres = new ConcurrentHashMap<>();
     private final Map<LocalDate, List<FixedListEntry>> fixedLists = new ConcurrentHashMap<>();
+    private final AtomicReference<List<OrganisationUnit>> organisationUnits = new AtomicReference<>();
 
     public ReferenceDataClient(@Qualifier("referenceDataRestClientBuilder") final RestClient.Builder restClientBuilder,
                                final ClientProperties properties) {
@@ -117,6 +132,61 @@ public class ReferenceDataClient {
                         .filter(element -> element.value() != null && wanted.equals(element.value().strip()))
                         .map(FixedListElement::code)
                         .findFirst());
+    }
+
+    /**
+     * The {@code lja} code of the single organisation unit whose name, address lines 1-2 and postcode all match
+     * (case-insensitively, stripped) - CIMD-4254, GOB's {@code enforcement.transferLjaCode} for a TFOOUT result.
+     * Empty when none match, or more than one does: never guessed between candidates (constitution IX). Values are
+     * never logged (they can carry an address). The whole organisation-unit collection is fetched once and cached
+     * (no by-name/address filter server-side).
+     *
+     * @throws ReferenceDataUnavailableException when reference data fails or can't be reached
+     */
+    public Optional<String> findLjaCodeByCourtHouseDetails(final String name, final String address1, final String address2,
+                                                           final String postcode) {
+        final List<OrganisationUnit> matches = cachedOrganisationUnits().stream()
+                .filter(unit -> same(unit.oucodeL3Name(), name) && same(unit.address1(), address1)
+                        && same(unit.address2(), address2) && same(unit.postcode(), postcode))
+                .toList();
+        if (matches.size() != SINGLE_MATCH) {
+            log.info("Organisation unit lookup by courthouse details matched {} organisation unit(s): no transferLjaCode",
+                    matches.size());
+        }
+        return matches.size() == SINGLE_MATCH ? Optional.ofNullable(matches.getFirst().lja()) : Optional.empty();
+    }
+
+    private static boolean same(final String fieldValue, final String wanted) {
+        return fieldValue != null && wanted != null && fieldValue.strip().equalsIgnoreCase(wanted.strip());
+    }
+
+    private List<OrganisationUnit> cachedOrganisationUnits() {
+        List<OrganisationUnit> units = organisationUnits.get();
+        if (units == null) {
+            units = fetchOrganisationUnits();
+            organisationUnits.set(units);
+        }
+        return units;
+    }
+
+    private List<OrganisationUnit> fetchOrganisationUnits() {
+        List<OrganisationUnit> units;
+        try {
+            final OrganisationUnitCollection collection = restClient.get()
+                    .uri(uri -> uri.path(ORGANISATION_UNITS_PATH).build())
+                    .header(ACCEPT_HEADER, ACCEPT_ORGANISATION_UNITS)
+                    .header(CJSCPPUID_HEADER, cjscppuid)
+                    .retrieve()
+                    .body(OrganisationUnitCollection.class);
+            units = Optional.ofNullable(collection).map(OrganisationUnitCollection::organisationunits).orElse(List.of());
+        } catch (HttpClientErrorException.NotFound e) {
+            log.info("No organisation units in reference data");
+            units = List.of();
+        } catch (RestClientException e) {
+            log.warn("Organisation unit lookup failed ({})", e.getClass().getSimpleName());
+            throw new ReferenceDataUnavailableException("Organisation unit lookup failed: " + e.getClass().getSimpleName(), e);
+        }
+        return units;
     }
 
     private List<FixedListEntry> fixedListsOn(final LocalDate on) {
@@ -257,12 +327,13 @@ public class ReferenceDataClient {
         return centre;
     }
 
-    /** Drops every cached result definition, court centre and fixed list. Used by the scenario integration tests, and the
-     * hook for T081's scheduled refresh. */
+    /** Drops every cached result definition, court centre, fixed list and organisation unit. Used by the scenario
+     * integration tests, and the hook for T081's scheduled refresh. */
     public void clearCache() {
         cache.clear();
         courtCentres.clear();
         fixedLists.clear();
+        organisationUnits.set(null);
     }
 
     private Optional<CourtCentre> fetchCourtCentre(final String courthouseName) {
@@ -391,5 +462,15 @@ public class ReferenceDataClient {
 
     @JsonIgnoreProperties(ignoreUnknown = true)
     private record CourtCentreUnits(List<CourtCentreUnit> organisationunits) {
+    }
+
+    // CIMD-4254: the /organisationunits response shape (cpp-context-reference-data's referencedata.query.organisationunits
+    // schema) - only the fields the courthouse-details match needs.
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    private record OrganisationUnit(String oucodeL3Name, String address1, String address2, String postcode, String lja) {
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    private record OrganisationUnitCollection(List<OrganisationUnit> organisationunits) {
     }
 }

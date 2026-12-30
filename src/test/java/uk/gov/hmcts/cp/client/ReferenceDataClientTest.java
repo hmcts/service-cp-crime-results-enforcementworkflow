@@ -448,4 +448,81 @@ class ReferenceDataClientTest {
         assertThatThrownBy(() -> client.findCourtCentreByName(COURTHOUSE)).isInstanceOf(ReferenceDataUnavailableException.class);
         assertThat(output.getAll()).contains("Court centre lookup by courthouse name failed").doesNotContain("Test Magistrates");
     }
+
+    // CIMD-4254: transferLjaCode's destination-court lookup. Body is the ticket's own worked example
+    // (South Western (Lavender Hill), lja 2577), matching cpp-context-reference-data's real /organisationunits sample.
+    private static final String ORGANISATION_UNITS_URL = BASE_URL + "/referencedata-query-api/query/api/rest/referencedata/organisationunits";
+    private static final String LAVENDER_HILL = "{\"organisationunits\":[{\"id\":\"f8254db1-1683-483e-afb3-b87fde5a0a26\","
+            + "\"oucode\":\"B01LY00\",\"oucodeL3Name\":\"South Western (Lavender Hill)\",\"lja\":\"2577\","
+            + "\"address1\":\"176a Lavender Hill\",\"address2\":\"London\",\"postcode\":\"SW11 1JU\"}]}";
+
+    @Test
+    void should_find_the_lja_code_by_court_house_details_with_vendor_accept_and_cjscppuid_headers() {
+        server.expect(once(), requestTo(ORGANISATION_UNITS_URL))
+                .andExpect(method(GET))
+                .andExpect(header("Accept", "application/vnd.referencedata.query.organisationunits+json"))
+                .andExpect(header("CJSCPPUID", CJSCPPUID))
+                .andRespond(withSuccess(LAVENDER_HILL, MediaType.APPLICATION_JSON));
+
+        // matched case-insensitively and stripped
+        assertThat(client.findLjaCodeByCourtHouseDetails(" south western (lavender hill) ", "176A Lavender Hill", "LONDON", "sw11 1ju"))
+                .contains("2577");
+        server.verify();
+    }
+
+    @Test
+    void court_house_lookup_should_be_cached_across_calls() {
+        server.expect(once(), requestTo(ORGANISATION_UNITS_URL)).andRespond(withSuccess(LAVENDER_HILL, MediaType.APPLICATION_JSON));
+
+        assertThat(client.findLjaCodeByCourtHouseDetails("South Western (Lavender Hill)", "176a Lavender Hill", "London", "SW11 1JU"))
+                .contains("2577");
+        assertThat(client.findLjaCodeByCourtHouseDetails("South Western (Lavender Hill)", "176a Lavender Hill", "London", "SW11 1JU"))
+                .contains("2577");
+        server.verify(); // exactly one HTTP call for both lookups
+    }
+
+    @Test
+    void unmatched_court_house_details_should_give_no_lja_code() {
+        server.expect(requestTo(ORGANISATION_UNITS_URL)).andRespond(withSuccess(LAVENDER_HILL, MediaType.APPLICATION_JSON));
+
+        assertThat(client.findLjaCodeByCourtHouseDetails("Not A Real Court", "176a Lavender Hill", "London", "SW11 1JU")).isEmpty();
+    }
+
+    // never guessed between several candidates (constitution IX)
+    @Test
+    void several_matching_court_houses_should_give_no_lja_code() {
+        final String twoMatches = "{\"organisationunits\":["
+                + "{\"oucodeL3Name\":\"South Western (Lavender Hill)\",\"lja\":\"2577\",\"address1\":\"176a Lavender Hill\","
+                + "\"address2\":\"London\",\"postcode\":\"SW11 1JU\"},"
+                + "{\"oucodeL3Name\":\"South Western (Lavender Hill)\",\"lja\":\"9999\",\"address1\":\"176a Lavender Hill\","
+                + "\"address2\":\"London\",\"postcode\":\"SW11 1JU\"}]}";
+        server.expect(requestTo(ORGANISATION_UNITS_URL)).andRespond(withSuccess(twoMatches, MediaType.APPLICATION_JSON));
+
+        assertThat(client.findLjaCodeByCourtHouseDetails("South Western (Lavender Hill)", "176a Lavender Hill", "London", "SW11 1JU"))
+                .isEmpty();
+    }
+
+    @Test
+    void no_organisation_units_should_give_no_lja_code_not_throw() {
+        server.expect(requestTo(ORGANISATION_UNITS_URL)).andRespond(withStatus(NOT_FOUND));
+
+        assertThat(client.findLjaCodeByCourtHouseDetails("South Western (Lavender Hill)", "176a Lavender Hill", "London", "SW11 1JU"))
+                .isEmpty();
+    }
+
+    @Test
+    void court_house_lookup_server_error_should_throw_reference_data_unavailable() {
+        server.expect(requestTo(ORGANISATION_UNITS_URL)).andRespond(withStatus(SERVICE_UNAVAILABLE));
+
+        assertThatThrownBy(() -> client.findLjaCodeByCourtHouseDetails("South Western (Lavender Hill)", "176a Lavender Hill", "London", "SW11 1JU"))
+                .isInstanceOf(ReferenceDataUnavailableException.class);
+    }
+
+    @Test
+    void court_house_lookup_transport_failure_should_throw_reference_data_unavailable() {
+        server.expect(requestTo(ORGANISATION_UNITS_URL)).andRespond(withException(new java.net.SocketTimeoutException("Read timed out")));
+
+        assertThatThrownBy(() -> client.findLjaCodeByCourtHouseDetails("South Western (Lavender Hill)", "176a Lavender Hill", "London", "SW11 1JU"))
+                .isInstanceOf(ReferenceDataUnavailableException.class);
+    }
 }

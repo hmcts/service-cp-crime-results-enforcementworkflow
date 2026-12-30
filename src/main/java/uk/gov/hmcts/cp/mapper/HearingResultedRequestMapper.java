@@ -44,6 +44,9 @@ import java.util.Optional;
  *   <li>{@code results[].enforcerCode} comes from {@link EnforcerCodeResolver} (CIMD-4256): set only for an
  *       Enforcement-group result, read entirely from reference data (a direct value, or the prompt's fixed-list
  *       code); the share is unsendable when it cannot be resolved (AC4/AC5).</li>
+ *   <li>{@code enforcement.transferLjaCode} comes from {@link TransferLjaCodeResolver} (CIMD-4254): set only for a
+ *       TFOOUT result, from its own destination-court prompts matched against reference data; the share is
+ *       unsendable when a TFOOUT result's transferLjaCode cannot be resolved.</li>
  *   <li>An organisation defendant (CIMD-4248, CIMD-4832) is mapped onto the same {@code defendantDetails} object as a
  *       person: {@code organisationName} in place of {@code forename}/{@code surname}, no date of birth or NINO.</li>
  * </ul>
@@ -67,6 +70,7 @@ public class HearingResultedRequestMapper {
     private final EmployerDetailsMapper employerDetailsMapper;
     private final JailDaysResolver jailDaysResolver;
     private final EnforcerCodeResolver enforcerCodeResolver;
+    private final TransferLjaCodeResolver transferLjaCodeResolver;
 
     public MappingResult map(final HearingResultedEvent event, final SelectionResult.Selected selection,
                              final ResolvedCodes codes, final Optional<NowsDataRequest> nowsDataRequest) {
@@ -89,59 +93,77 @@ public class HearingResultedRequestMapper {
         } else {
             // CIMD-4667: the courtroom's OU code, looked up only once the share is otherwise sendable
             final String courtHearingLocation = courtHearingLocationResolver.resolve(event.hearing().courtCentre());
-            result = switch (jailDaysResolver.resolve(codes)) {
-                case JailDaysOutcome.Unsendable unsendable -> failed(unsendable.reason(), unsendable.detail());
-                case JailDaysOutcome.None _ ->
-                        mapEnforcerCode(event, caseUrn, courtHearingLocation, defendant, codes, nowsDataRequest, Map.of());
-                case JailDaysOutcome.Resolved resolved ->
-                        mapEnforcerCode(event, caseUrn, courtHearingLocation, defendant, codes, nowsDataRequest, resolved.jailDaysByCode());
+            result = switch (transferLjaCodeResolver.resolve(codes)) {
+                case TransferLjaCodeOutcome.Unsendable unsendable -> failed(unsendable.reason(), unsendable.detail());
+                case TransferLjaCodeOutcome.None _ ->
+                        mapJailDays(event, caseUrn, courtHearingLocation, defendant, codes, nowsDataRequest, Optional.empty());
+                case TransferLjaCodeOutcome.Resolved resolved ->
+                        mapJailDays(event, caseUrn, courtHearingLocation, defendant, codes, nowsDataRequest,
+                                Optional.of(resolved.transferLjaCode()));
             };
         }
         return result;
     }
 
+    private MappingResult mapJailDays(final HearingResultedEvent event, final String caseUrn, final String courtHearingLocation,
+                                      final Defendant defendant, final ResolvedCodes codes, final Optional<NowsDataRequest> nowsDataRequest,
+                                      final Optional<BigDecimal> transferLjaCode) {
+        return switch (jailDaysResolver.resolve(codes)) {
+            case JailDaysOutcome.Unsendable unsendable -> failed(unsendable.reason(), unsendable.detail());
+            case JailDaysOutcome.None _ ->
+                    mapEnforcerCode(event, caseUrn, courtHearingLocation, defendant, codes, nowsDataRequest, transferLjaCode, Map.of());
+            case JailDaysOutcome.Resolved resolved ->
+                    mapEnforcerCode(event, caseUrn, courtHearingLocation, defendant, codes, nowsDataRequest, transferLjaCode,
+                            resolved.jailDaysByCode());
+        };
+    }
+
     private MappingResult mapEnforcerCode(final HearingResultedEvent event, final String caseUrn, final String courtHearingLocation,
                                           final Defendant defendant, final ResolvedCodes codes, final Optional<NowsDataRequest> nowsDataRequest,
-                                          final Map<String, BigDecimal> jailDaysByCode) {
+                                          final Optional<BigDecimal> transferLjaCode, final Map<String, BigDecimal> jailDaysByCode) {
         return switch (enforcerCodeResolver.resolve(codes)) {
             case EnforcerCodeOutcome.Unsendable unsendable -> failed(unsendable.reason(), unsendable.detail());
             case EnforcerCodeOutcome.None _ -> mapPaymentTerms(event, caseUrn, courtHearingLocation, defendant, codes, nowsDataRequest,
-                    jailDaysByCode, Map.of());
+                    transferLjaCode, jailDaysByCode, Map.of());
             case EnforcerCodeOutcome.Resolved resolved -> mapPaymentTerms(event, caseUrn, courtHearingLocation, defendant, codes,
-                    nowsDataRequest, jailDaysByCode, resolved.enforcerCodeByCode());
+                    nowsDataRequest, transferLjaCode, jailDaysByCode, resolved.enforcerCodeByCode());
         };
     }
 
     private MappingResult mapPaymentTerms(final HearingResultedEvent event, final String caseUrn, final String courtHearingLocation,
                                           final Defendant defendant, final ResolvedCodes codes, final Optional<NowsDataRequest> nowsDataRequest,
-                                          final Map<String, BigDecimal> jailDaysByCode, final Map<String, BigDecimal> enforcerCodeByCode) {
+                                          final Optional<BigDecimal> transferLjaCode, final Map<String, BigDecimal> jailDaysByCode,
+                                          final Map<String, BigDecimal> enforcerCodeByCode) {
         return switch (paymentTermsMapper.map(codes)) {
             case PaymentTermsOutcome.Unsendable unsendable -> failed(unsendable.reason(), unsendable.detail());
             case PaymentTermsOutcome.Block block -> {
                 final HearingResultedRequest request = build(event, caseUrn, courtHearingLocation, defendant, codes, nowsDataRequest,
-                        jailDaysByCode, enforcerCodeByCode).paymentTerms(block.block());
+                        transferLjaCode, jailDaysByCode, enforcerCodeByCode).paymentTerms(block.block());
                 // CIMD-4746: only a youth's parent or guardian who is to pay
                 parentGuardianMapper.map(defendant, block.block()).ifPresent(request::parentGuardianDetails);
                 yield new MappingResult.Mapped(request);
             }
             case PaymentTermsOutcome.None _ -> new MappingResult.Mapped(
-                    build(event, caseUrn, courtHearingLocation, defendant, codes, nowsDataRequest, jailDaysByCode, enforcerCodeByCode));
+                    build(event, caseUrn, courtHearingLocation, defendant, codes, nowsDataRequest, transferLjaCode, jailDaysByCode,
+                            enforcerCodeByCode));
         };
     }
 
     private HearingResultedRequest build(final HearingResultedEvent event, final String caseUrn, final String courtHearingLocation,
                                                 final Defendant defendant, final ResolvedCodes codes,
-                                                final Optional<NowsDataRequest> nowsDataRequest, final Map<String, BigDecimal> jailDaysByCode,
-                                                final Map<String, BigDecimal> enforcerCodeByCode) {
+                                                final Optional<NowsDataRequest> nowsDataRequest, final Optional<BigDecimal> transferLjaCode,
+                                                final Map<String, BigDecimal> jailDaysByCode, final Map<String, BigDecimal> enforcerCodeByCode) {
+        final EnforcementDetails enforcement = nextHearingMapper.apply(new EnforcementDetails().prisonSentenceIndicator(
+                        jailDaysResolver.includesPrisonSentence(codes)
+                                ? EnforcementDetails.PrisonSentenceIndicatorEnum.Y : EnforcementDetails.PrisonSentenceIndicatorEnum.N),
+                        codes);
+        transferLjaCode.ifPresent(enforcement::transferLjaCode);
         final HearingResultedRequest request = new HearingResultedRequest()
                 .caseUrn(caseUrn)
                 .dateOfHearing(event.hearingDay())
                 .courtHearingLocation(courtHearingLocation)
                 .defendantDetails(defendantDetails(defendant))
-                .enforcement(nextHearingMapper.apply(new EnforcementDetails().prisonSentenceIndicator(
-                        jailDaysResolver.includesPrisonSentence(codes)
-                                ? EnforcementDetails.PrisonSentenceIndicatorEnum.Y : EnforcementDetails.PrisonSentenceIndicatorEnum.N),
-                        codes));
+                .enforcement(enforcement);
         codes.gobCodes().forEach(code -> request.addResultsItem(
                 new HearingResult().resultCode(code).jailDays(jailDaysByCode.get(code)).enforcerCode(enforcerCodeByCode.get(code))));
         nowsDataRequest.ifPresent(request::nowsDataRequest);
